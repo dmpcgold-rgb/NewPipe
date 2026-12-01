@@ -99,14 +99,13 @@ configure<ApplicationExtension> {
 
         register("continuous") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.findByName("goldRelease")
-                ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debug")
             isDefault = true
 
             // suffix the app id and the app name with git branch name
             if (normalizedWorkingBranch.isEmpty() || workingBranch in defaultBranches) {
-                applicationIdSuffix = ".gold"
-                resValue("string", "app_name", "NewPipe Gold")
+                applicationIdSuffix = ".goldtest"
+                resValue("string", "app_name", "NewPipe Gold Test")
             } else {
                 applicationIdSuffix = ".continuous.$normalizedWorkingBranch"
                 resValue("string", "app_name", "NewPipe $workingBranch")
