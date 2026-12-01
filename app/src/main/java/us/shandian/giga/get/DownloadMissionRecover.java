@@ -60,6 +60,16 @@ public class DownloadMissionRecover extends Thread {
             } catch (Exception e) {
                 if (!mMission.running || super.isInterrupted()) return;
                 err = e;
+                // A failed URL must not be reused on the next recovery attempt.
+                mExtractor = null;
+                if (attempt < mMission.maxRetry) {
+                    try {
+                        Thread.sleep(Math.min(8000L, 1000L * attempt));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
             }
         }
 
