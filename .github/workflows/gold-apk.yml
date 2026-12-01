@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   apk:
+    if: ${{ false }} # Production Gold uses only the signed release workflow.
     name: Build installable test APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
