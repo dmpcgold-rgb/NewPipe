@@ -756,7 +756,11 @@ public final class Player implements PlaybackListener, Listener {
         final long duration = simpleExoPlayer.getDuration();
 
         // No checks due to https://github.com/TeamNewPipe/NewPipe/pull/7195#issuecomment-962624380
-        setRecovery(queuePos, MathUtils.clamp(windowPos, 0, duration));
+        if (duration == com.google.android.exoplayer2.C.TIME_UNSET || duration < 0) {
+            setRecovery(queuePos, Math.max(0L, windowPos));
+        } else {
+            setRecovery(queuePos, MathUtils.clamp(windowPos, 0, duration));
+        }
     }
 
     private void setRecovery(final int queuePos, final long windowPos) {
@@ -1603,6 +1607,7 @@ public final class Player implements PlaybackListener, Listener {
                 // Player index may be invalid when playback is blocked
                 if (getCurrentState() != STATE_BLOCKED && newIndex != playQueue.getIndex()) {
                     saveStreamProgressStateCompleted(); // current stream has ended
+                    goldHttp403Retries = 0;
                     playQueue.setIndex(newIndex);
                 }
                 break;
@@ -1737,8 +1742,14 @@ public final class Player implements PlaybackListener, Listener {
                 if (++goldNetworkRetries <= 3) {
                     setRecovery();
                     reloadPlayQueueManager();
+                    isCatchableException = true;
+                    onBuffering();
                 } else {
-                    onPlaybackShutdown();
+                    // Keep the queue available for a manual retry after connectivity returns.
+                    setRecovery();
+                    if (!exoPlayerIsNull()) {
+                        simpleExoPlayer.pause();
+                    }
                 }
                 break;
             default:
