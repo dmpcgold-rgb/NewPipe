@@ -57,6 +57,8 @@ import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.util.Log;
@@ -247,6 +249,7 @@ public final class Player implements PlaybackListener, Listener {
     private String goldSkipStreamUrl;
     private boolean goldIntroSkipped;
     private boolean goldOutroSkipped;
+    private final Handler goldRetryHandler = new Handler(Looper.getMainLooper());
     private int goldNetworkRetries;
     private long goldNetworkRetryWindow;
     @Nullable
@@ -698,6 +701,7 @@ public final class Player implements PlaybackListener, Listener {
     //region Destroy and recovery
 
     private void destroyPlayer() {
+        goldRetryHandler.removeCallbacksAndMessages(null);
         if (DEBUG) {
             Log.d(TAG, "destroyPlayer() called");
         }
@@ -1710,7 +1714,7 @@ public final class Player implements PlaybackListener, Listener {
                                 failedItem.getServiceId(), failedItem.getUrl(),
                                 org.schabi.newpipe.util.InfoCache.Type.STREAM);
                     }
-                    reloadPlayQueueManager();
+                    scheduleGoldRetry(goldHttp403Retries);
                     isCatchableException = true;
                     onBuffering();
                     break;
@@ -1741,7 +1745,7 @@ public final class Player implements PlaybackListener, Listener {
                 }
                 if (++goldNetworkRetries <= 3) {
                     setRecovery();
-                    reloadPlayQueueManager();
+                    scheduleGoldRetry(goldNetworkRetries);
                     isCatchableException = true;
                     onBuffering();
                 } else {
@@ -1765,6 +1769,24 @@ public final class Player implements PlaybackListener, Listener {
         if (fragmentListener != null) {
             fragmentListener.onPlayerError(error, isCatchableException);
         }
+    }
+
+    private void scheduleGoldRetry(final int attempt) {
+        final PlayQueue expectedQueue = playQueue;
+        if (expectedQueue == null || exoPlayerIsNull()) {
+            return;
+        }
+        final PlayQueueItem expectedItem = expectedQueue.getItem();
+        final boolean wasPlaying = simpleExoPlayer.getPlayWhenReady();
+        goldRetryHandler.removeCallbacksAndMessages(null);
+        goldRetryHandler.postDelayed(() -> {
+            if (playQueue != expectedQueue || exoPlayerIsNull()
+                    || expectedQueue.getItem() != expectedItem
+                    || (wasPlaying && !simpleExoPlayer.getPlayWhenReady())) {
+                return;
+            }
+            reloadPlayQueueManager();
+        }, Math.min(8000L, 1000L << Math.min(3, Math.max(0, attempt - 1))));
     }
 
     private int goldHttp403Retries = 0;
@@ -1958,6 +1980,7 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     public void pause() {
+        goldRetryHandler.removeCallbacksAndMessages(null);
         if (DEBUG) {
             Log.d(TAG, "pause() called");
         }
