@@ -69,7 +69,8 @@ jobs:
           set -euo pipefail
           APK="$(find app/build/outputs/apk/release -name '*.apk' -type f | head -n 1)"
           test -n "$APK"
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose "$APK"
+          jq -e '.applicationId == "org.schabi.newpipe.gold" and (.elements[0].versionCode >= 1017)' app/build/outputs/apk/release/output-metadata.json >/dev/null
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose --print-certs "$APK"
           mkdir -p release-artifact
           cp "$APK" release-artifact/NewPipe-Gold-release.apk
       - uses: actions/upload-artifact@v4
