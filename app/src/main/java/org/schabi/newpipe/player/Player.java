@@ -1699,6 +1699,12 @@ public final class Player implements PlaybackListener, Listener {
                         && !exoPlayerIsNull() && goldHttp403Retries < 2) {
                     goldHttp403Retries++;
                     setRecovery();
+                    final PlayQueueItem failedItem = playQueue.getItem();
+                    if (failedItem != null) {
+                        org.schabi.newpipe.util.InfoCache.getInstance().removeInfo(
+                                failedItem.getServiceId(), failedItem.getUrl(),
+                                org.schabi.newpipe.util.InfoCache.Type.STREAM);
+                    }
                     reloadPlayQueueManager();
                     isCatchableException = true;
                     onBuffering();
