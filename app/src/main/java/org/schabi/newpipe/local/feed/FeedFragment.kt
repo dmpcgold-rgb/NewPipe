@@ -37,6 +37,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.snackbar.Snackbar
+import org.schabi.newpipe.database.stream.model.StreamEntity
+import org.schabi.newpipe.local.dialog.PlaylistDialog
+import org.schabi.newpipe.player.playqueue.SinglePlayQueue
 import androidx.core.content.edit
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
@@ -101,6 +105,8 @@ class FeedFragment : BaseStateFragment<FeedState>() {
     private var oldestSubscriptionUpdate: OffsetDateTime? = null
 
     private lateinit var groupAdapter: GroupieAdapter
+    private val goldSelected = linkedMapOf<Long, StreamEntity>()
+    private var goldSelectionBar: Snackbar? = null
 
     private var onSettingsChangeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var updateListViewModeOnResume = false
@@ -240,9 +246,42 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         activity.supportActionBar?.subtitle = groupName
 
         inflater.inflate(R.menu.menu_feed_fragment, menu)
+        if (goldSelected.isNotEmpty()) {
+            inflater.inflate(R.menu.gold_multi_select, menu)
+            menu.findItem(R.id.action_gold_download_selected)?.isVisible = false
+            menu.findItem(R.id.action_gold_manage_batch)?.isVisible = false
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.action_gold_enqueue_selected -> { enqueueGoldFeed(false); return true }
+            R.id.action_gold_enqueue_next_selected -> { enqueueGoldFeed(true); return true }
+            R.id.action_gold_playlist_selected -> {
+                val selected = goldSelected.values.toList()
+                if (selected.isNotEmpty()) {
+                    disposables.add(PlaylistDialog.createCorrespondingDialog(requireContext(), selected) { dialog ->
+                        if (isAdded && !fm.isStateSaved) dialog.show(fm, "GoldFeedPlaylist")
+                    })
+                }
+                return true
+            }
+            R.id.action_gold_select_all, R.id.action_gold_invert_selection -> {
+                for (i in 0 until groupAdapter.itemCount) {
+                    val entry = groupAdapter.getItem(i) as? StreamItem ?: continue
+                    if (!entry.isLongClickable()) continue
+                    val stream = entry.streamWithState.stream
+                    if (item.itemId == R.id.action_gold_invert_selection && goldSelected.containsKey(stream.uid)) {
+                        goldSelected.remove(stream.uid)
+                    } else {
+                        goldSelected[stream.uid] = stream
+                    }
+                }
+                updateGoldFeedSelection()
+                return true
+            }
+            R.id.action_gold_clear_selection -> { goldSelected.clear(); updateGoldFeedSelection(); return true }
+        }
         if (item.itemId == R.id.menu_item_feed_help) {
             val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(requireContext())
 
@@ -319,6 +358,9 @@ class FeedFragment : BaseStateFragment<FeedState>() {
     }
 
     override fun onDestroyView() {
+        goldSelectionBar?.dismiss()
+        goldSelectionBar = null
+        goldSelected.clear()
         // Ensure that all animations are canceled
         tryGetNewItemsLoadedButton()?.clearAnimation()
 
@@ -385,7 +427,10 @@ class FeedFragment : BaseStateFragment<FeedState>() {
                 ItemViewMode.CARD -> StreamItem.ItemVersion.CARD
                 else -> StreamItem.ItemVersion.NORMAL
             }
-            progressState.items.forEach { it.itemVersion = itemVersion }
+            progressState.items.forEach {
+                it.itemVersion = itemVersion
+                it.goldSelectionCheck = { goldSelected.containsKey(it.streamWithState.stream.uid) }
+            }
             groupAdapter.updateAsync(progressState.items, false) { }
         }
 
@@ -429,9 +474,43 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         InfoItemDialog.Builder(activity, context, this, item).create().show()
     }
 
+    private fun updateGoldFeedSelection() {
+        if (_feedBinding == null) return
+        groupAdapter.notifyDataSetChanged()
+        activity?.invalidateOptionsMenu()
+        goldSelectionBar?.dismiss()
+        goldSelectionBar = null
+        if (goldSelected.isNotEmpty()) {
+            goldSelectionBar = Snackbar.make(feedBinding.itemsList,
+                getString(R.string.gold_multi_selected_count, goldSelected.size), Snackbar.LENGTH_INDEFINITE)
+                .setAction(R.string.enqueue_stream) { enqueueGoldFeed(false) }
+            goldSelectionBar?.show()
+        }
+    }
+
+    private fun toggleGoldFeed(item: StreamItem) {
+        if (!item.isLongClickable()) return
+        val stream = item.streamWithState.stream
+        if (goldSelected.remove(stream.uid) == null) goldSelected[stream.uid] = stream
+        updateGoldFeedSelection()
+    }
+
+    private fun enqueueGoldFeed(next: Boolean) {
+        if (goldSelected.isEmpty()) return
+        val queue = SinglePlayQueue(goldSelected.values.map { it.toStreamInfoItem() }, 0)
+        if (next) NavigationHelper.enqueueNextOnPlayer(requireContext(), queue)
+        else NavigationHelper.enqueueOnPlayer(requireContext(), queue)
+        goldSelected.clear()
+        updateGoldFeedSelection()
+    }
+
     private val listenerStreamItem = object : OnItemClickListener, OnItemLongClickListener {
         override fun onItemClick(item: Item<*>, view: View) {
             if (item is StreamItem) {
+                if (goldSelected.isNotEmpty()) {
+                    toggleGoldFeed(item)
+                    return
+                }
                 val stream = item.streamWithState.stream
                 NavigationHelper.openVideoDetailFragment(
                     requireContext(),
@@ -447,7 +526,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
 
         override fun onItemLongClick(item: Item<*>, view: View): Boolean {
             if (item is StreamItem) {
-                showInfoItemDialog(item.streamWithState.stream.toStreamInfoItem())
+                toggleGoldFeed(item)
                 return true
             }
             return false
@@ -461,7 +540,10 @@ class FeedFragment : BaseStateFragment<FeedState>() {
             ItemViewMode.CARD -> StreamItem.ItemVersion.CARD
             else -> StreamItem.ItemVersion.NORMAL
         }
-        loadedState.items.forEach { it.itemVersion = itemVersion }
+        loadedState.items.forEach {
+            it.itemVersion = itemVersion
+            it.goldSelectionCheck = { goldSelected.containsKey(it.streamWithState.stream.uid) }
+        }
 
         // This need to be saved in a variable as the update occurs async
         val oldOldestSubscriptionUpdate = oldestSubscriptionUpdate
