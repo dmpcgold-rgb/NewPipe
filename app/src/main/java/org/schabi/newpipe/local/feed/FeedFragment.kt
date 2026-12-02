@@ -248,13 +248,25 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         inflater.inflate(R.menu.menu_feed_fragment, menu)
         if (goldSelected.isNotEmpty()) {
             inflater.inflate(R.menu.gold_multi_select, menu)
-            menu.findItem(R.id.action_gold_download_selected)?.isVisible = false
+            menu.findItem(R.id.action_gold_download_selected)?.apply {
+                isVisible = true
+                title = getString(R.string.gold_multi_download_count, goldSelected.size)
+            }
             menu.findItem(R.id.action_gold_manage_batch)?.isVisible = false
         }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            R.id.action_gold_download_selected -> {
+                org.schabi.newpipe.fragments.list.BaseListFragment.showGoldBatchDownloadDialog(
+                    this, goldSelected.values.map { it.toStreamInfoItem() }
+                ) {
+                    goldSelected.clear()
+                    updateGoldFeedSelection()
+                }
+                return true
+            }
             R.id.action_gold_enqueue_selected -> { enqueueGoldFeed(false); return true }
             R.id.action_gold_enqueue_next_selected -> { enqueueGoldFeed(true); return true }
             R.id.action_gold_playlist_selected -> {
