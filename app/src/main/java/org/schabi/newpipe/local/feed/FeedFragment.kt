@@ -259,12 +259,7 @@ class FeedFragment : BaseStateFragment<FeedState>() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_gold_download_selected -> {
-                org.schabi.newpipe.fragments.list.BaseListFragment.showGoldBatchDownloadDialog(
-                    this, goldSelected.values.map { it.toStreamInfoItem() }
-                ) {
-                    goldSelected.clear()
-                    updateGoldFeedSelection()
-                }
+                downloadGoldFeed()
                 return true
             }
             R.id.action_gold_enqueue_selected -> { enqueueGoldFeed(false); return true }
@@ -495,8 +490,12 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         if (goldSelected.isNotEmpty()) {
             goldSelectionBar = Snackbar.make(feedBinding.itemsList,
                 getString(R.string.gold_multi_selected_count, goldSelected.size), Snackbar.LENGTH_INDEFINITE)
-                .setAction(R.string.enqueue_stream) { enqueueGoldFeed(false) }
-            goldSelectionBar?.show()
+            goldSelectionBar?.let { bar ->
+                org.schabi.newpipe.fragments.list.BaseListFragment.configureGoldSelectionActions(
+                    bar, { downloadGoldFeed() }, { enqueueGoldFeed(false) }
+                )
+                bar.show()
+            }
         }
     }
 
@@ -505,6 +504,15 @@ class FeedFragment : BaseStateFragment<FeedState>() {
         val stream = item.streamWithState.stream
         if (goldSelected.remove(stream.uid) == null) goldSelected[stream.uid] = stream
         updateGoldFeedSelection()
+    }
+
+    private fun downloadGoldFeed() {
+        org.schabi.newpipe.fragments.list.BaseListFragment.showGoldBatchDownloadDialog(
+            this, goldSelected.values.map { it.toStreamInfoItem() }
+        ) {
+            goldSelected.clear()
+            updateGoldFeedSelection()
+        }
     }
 
     private fun enqueueGoldFeed(next: Boolean) {
