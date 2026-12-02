@@ -63,7 +63,9 @@ class PopupPlayerGestureListener(
             }
             return handleMultiDrag(event)
         }
-        if (event.action == MotionEvent.ACTION_UP) {
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
             if (DEBUG) {
                 Log.d(
                     TAG,
@@ -73,7 +75,12 @@ class PopupPlayerGestureListener(
             }
             if (isMoving) {
                 isMoving = false
-                onScrollEnd(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    onScrollEnd(event)
+                } else {
+                    playerUi.closeOverlayBinding.closeButton.animate(false, 200)
+                    binding.closingOverlay.animate(false, 200)
+                }
             }
             if (isResizing) {
                 isResizing = false
@@ -92,7 +99,9 @@ class PopupPlayerGestureListener(
             }
         }
 
-        v.performClick()
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            v.performClick()
+        }
         return true
     }
 
@@ -186,17 +195,6 @@ class PopupPlayerGestureListener(
                 playerUi.closePopup()
                 return true
             }
-            if (absVelocityX.coerceAtLeast(absVelocityY) > TOSS_FLING_VELOCITY) {
-                if (absVelocityX > TOSS_FLING_VELOCITY) {
-                    playerUi.popupLayoutParams.x = velocityX.toInt()
-                }
-                if (absVelocityY > TOSS_FLING_VELOCITY) {
-                    playerUi.popupLayoutParams.y = velocityY.toInt()
-                }
-                playerUi.checkPopupPositionBounds()
-                playerUi.windowManager.updateViewLayout(binding.root, playerUi.popupLayoutParams)
-                return true
-            }
             return false
         } else {
             true
@@ -241,8 +239,8 @@ class PopupPlayerGestureListener(
             return false
         }
 
-        if (isResizing) {
-            return super.onScroll(initialEvent, movingEvent, distanceX, distanceY)
+        if (isResizing || movingEvent.pointerCount != 1 || playerUi.isPopupClosing) {
+            return true
         }
 
         if (!isMoving) {
@@ -264,6 +262,8 @@ class PopupPlayerGestureListener(
                 .coerceAtLeast(0f)
         )
 
+        val positionChanged = playerUi.popupLayoutParams.x != posX.toInt() ||
+            playerUi.popupLayoutParams.y != posY.toInt()
         playerUi.popupLayoutParams.x = posX.toInt()
         playerUi.popupLayoutParams.y = posY.toInt()
 
@@ -274,7 +274,9 @@ class PopupPlayerGestureListener(
             binding.closingOverlay.animate(showClosingOverlayView, 200)
         }
 
-        playerUi.windowManager.updateViewLayout(binding.root, playerUi.popupLayoutParams)
+        if (positionChanged) {
+            playerUi.windowManager.updateViewLayout(binding.root, playerUi.popupLayoutParams)
+        }
         return true
     }
 
