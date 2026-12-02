@@ -39,6 +39,7 @@ data class StreamItem(
      * Can be used e.g. for highlighting a item.
      */
     var execBindEnd: Consumer<ListStreamItemBinding>? = null
+    var goldSelectionCheck: (() -> Boolean)? = null
 
     override fun getId(): Long = stream.uid
 
@@ -108,7 +109,22 @@ data class StreamItem(
                 getStreamInfoDetailLine(viewBinding.itemAdditionalDetails.context)
         }
 
+        if (goldSelectionCheck != null) {
+            viewBinding.itemRoot.background = org.schabi.newpipe.util.ThemeHelper.resolveDrawable(
+                viewBinding.itemRoot.context, android.R.attr.selectableItemBackground
+            )
+        }
         execBindEnd?.accept(viewBinding)
+        val selected = goldSelectionCheck?.invoke() == true
+        viewBinding.itemRoot.isActivated = selected
+        if (selected) {
+            viewBinding.itemRoot.background = ContextCompat.getDrawable(
+                viewBinding.itemRoot.context, R.drawable.bg_gold_selected_stream
+            )
+        }
+        viewBinding.itemVideoTitleView.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            0, 0, if (selected) R.drawable.ic_done else 0, 0
+        )
     }
 
     override fun isLongClickable() = when (stream.streamType) {
