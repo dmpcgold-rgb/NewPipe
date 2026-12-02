@@ -9,6 +9,12 @@
         android:icon="@drawable/ic_playlist_add"
         android:title="@string/enqueue_stream"
         app:showAsAction="always" />
+    <item android:id="@+id/action_gold_enqueue_next_selected"
+        android:title="@string/enqueue_next_stream"
+        app:showAsAction="never" />
+    <item android:id="@+id/action_gold_playlist_selected"
+        android:title="@string/add_to_playlist"
+        app:showAsAction="never" />
     <item android:id="@+id/action_gold_select_all"
         android:title="@string/gold_select_all"
         app:showAsAction="never" />
