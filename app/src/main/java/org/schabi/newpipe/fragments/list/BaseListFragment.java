@@ -517,6 +517,34 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         }
     }
 
+    /**
+     * Keep download and queue available even when a parent fragment owns the toolbar.
+     */
+    public static void configureGoldSelectionActions(
+            @NonNull final Snackbar bar, @NonNull final Runnable download,
+            @NonNull final Runnable enqueue) {
+        bar.setAction(R.string.download, view -> download.run());
+        final View action = bar.getView().findViewById(
+                com.google.android.material.R.id.snackbar_action);
+        if (action != null && action.getParent() instanceof LinearLayout) {
+            final LinearLayout content = (LinearLayout) action.getParent();
+            final android.widget.Button queueButton = new android.widget.Button(
+                    content.getContext(), null, android.R.attr.borderlessButtonStyle);
+            queueButton.setText(R.string.enqueue_stream);
+            queueButton.setTextColor(Color.WHITE);
+            queueButton.setAllCaps(false);
+            queueButton.setTextSize(12);
+            queueButton.setMaxLines(2);
+            queueButton.setMinWidth(0);
+            queueButton.setMinimumWidth(0);
+            queueButton.setOnClickListener(view -> enqueue.run());
+            content.addView(queueButton, content.indexOfChild(action),
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
     private void updateGoldSelectionBar() {
         if (itemsList == null) {
             return;
@@ -530,7 +558,8 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
                     getString(R.string.gold_multi_selected_count,
                             infoListAdapter.getSelectedStreamCount()),
                     Snackbar.LENGTH_INDEFINITE);
-            selectionBar.setAction(R.string.enqueue_stream, view -> enqueueGoldSelection());
+            configureGoldSelectionActions(selectionBar, this::showGoldBatchDownloadDialog,
+                    this::enqueueGoldSelection);
             selectionBar.setBackgroundTint(Color.BLACK);
             selectionBar.setTextColor(Color.WHITE);
             selectionBar.setActionTextColor(Color.WHITE);
