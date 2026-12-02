@@ -44,6 +44,7 @@ import org.schabi.newpipe.fragments.OnScrollBelowItemsListener;
 import org.schabi.newpipe.info_list.InfoListAdapter;
 import org.schabi.newpipe.info_list.ItemViewMode;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
+import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.OnClickGesture;
@@ -485,7 +486,8 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         final boolean selectionActive = infoListAdapter != null
                 && infoListAdapter.isSelectionMode();
         for (final int id : new int[]{R.id.action_gold_download_selected,
-                R.id.action_gold_select_all, R.id.action_gold_invert_selection,
+                R.id.action_gold_enqueue_selected, R.id.action_gold_select_all,
+                R.id.action_gold_invert_selection,
                 R.id.action_gold_clear_selection}) {
             final MenuItem action = menu.findItem(id);
             if (action != null) {
@@ -517,9 +519,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
                     getString(R.string.gold_multi_selected_count,
                             infoListAdapter.getSelectedStreamCount()),
                     Snackbar.LENGTH_INDEFINITE);
-            selectionBar.setAction(R.string.gold_multi_download, view -> {
-                showGoldBatchDownloadDialog();
-            });
+            selectionBar.setAction(R.string.enqueue_stream, view -> enqueueGoldSelection());
             selectionBar.setBackgroundTint(Color.BLACK);
             selectionBar.setTextColor(Color.WHITE);
             selectionBar.setActionTextColor(Color.WHITE);
@@ -548,6 +548,10 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         }
         if (item.getItemId() == R.id.action_gold_clear_selection) {
             infoListAdapter.clearStreamSelection();
+            return true;
+        }
+        if (item.getItemId() == R.id.action_gold_enqueue_selected) {
+            enqueueGoldSelection();
             return true;
         }
         if (item.getItemId() == R.id.action_gold_download_selected) {
@@ -693,6 +697,15 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         form.addView(group);
         spinner.setTag(group);
         return spinner;
+    }
+
+    private void enqueueGoldSelection() {
+        final List<StreamInfoItem> selected = infoListAdapter.getSelectedStreams();
+        if (selected.isEmpty()) {
+            return;
+        }
+        NavigationHelper.enqueueOnPlayer(requireContext(), new SinglePlayQueue(selected, 0));
+        infoListAdapter.clearStreamSelection();
     }
 
     private void showGoldBatchDownloadDialog() {
