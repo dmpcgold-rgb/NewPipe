@@ -34,6 +34,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.Snackbar;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.database.stream.model.StreamEntity;
+import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.download.BatchDownloadStarter;
 import org.schabi.newpipe.download.BatchDownloadStore;
 import org.schabi.newpipe.error.ErrorUtil;
@@ -56,6 +58,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import io.reactivex.rxjava3.disposables.Disposable;
 
 public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         implements ListViewContract<I, N>, StateSaver.WriteRead,
@@ -75,6 +80,8 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     private int focusedPosition = -1;
     @Nullable
     private Snackbar selectionBar;
+    @Nullable
+    private Disposable goldPlaylistDialogRequest;
 
     /*//////////////////////////////////////////////////////////////////////////
     // LifeCycle
@@ -99,6 +106,9 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
 
     @Override
     public void onDestroy() {
+        if (goldPlaylistDialogRequest != null) {
+            goldPlaylistDialogRequest.dispose();
+        }
         super.onDestroy();
         if (useDefaultStateSaving) {
             StateSaver.onDestroy(savedState);
@@ -486,7 +496,8 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         final boolean selectionActive = infoListAdapter != null
                 && infoListAdapter.isSelectionMode();
         for (final int id : new int[]{R.id.action_gold_download_selected,
-                R.id.action_gold_enqueue_selected, R.id.action_gold_select_all,
+                R.id.action_gold_enqueue_selected, R.id.action_gold_enqueue_next_selected,
+                R.id.action_gold_playlist_selected, R.id.action_gold_select_all,
                 R.id.action_gold_invert_selection,
                 R.id.action_gold_clear_selection}) {
             final MenuItem action = menu.findItem(id);
@@ -548,6 +559,14 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         }
         if (item.getItemId() == R.id.action_gold_clear_selection) {
             infoListAdapter.clearStreamSelection();
+            return true;
+        }
+        if (item.getItemId() == R.id.action_gold_enqueue_next_selected) {
+            enqueueGoldSelectionNext();
+            return true;
+        }
+        if (item.getItemId() == R.id.action_gold_playlist_selected) {
+            addGoldSelectionToPlaylist();
             return true;
         }
         if (item.getItemId() == R.id.action_gold_enqueue_selected) {
@@ -697,6 +716,33 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         form.addView(group);
         spinner.setTag(group);
         return spinner;
+    }
+
+    private void enqueueGoldSelectionNext() {
+        final List<StreamInfoItem> selected = infoListAdapter.getSelectedStreams();
+        if (!selected.isEmpty()) {
+            NavigationHelper.enqueueNextOnPlayer(requireContext(),
+                    new SinglePlayQueue(selected, 0));
+            infoListAdapter.clearStreamSelection();
+        }
+    }
+
+    private void addGoldSelectionToPlaylist() {
+        final List<StreamEntity> selected = infoListAdapter.getSelectedStreams().stream()
+                .map(StreamEntity::new)
+                .collect(Collectors.toList());
+        if (selected.isEmpty()) {
+            return;
+        }
+        if (goldPlaylistDialogRequest != null) {
+            goldPlaylistDialogRequest.dispose();
+        }
+        goldPlaylistDialogRequest = PlaylistDialog.createCorrespondingDialog(requireContext(),
+                selected, dialog -> {
+                    if (isAdded() && !getFM().isStateSaved()) {
+                        dialog.show(getFM(), "GoldSelectionPlaylist");
+                    }
+                });
     }
 
     private void enqueueGoldSelection() {
