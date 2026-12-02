@@ -698,9 +698,9 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
                 .show();
     }
 
-    private Spinner goldSpinner(@NonNull final LinearLayout form, final int title,
+    private static Spinner goldSpinner(@NonNull final LinearLayout form, final int title,
                                 @NonNull final String[] options) {
-        final Context context = requireContext();
+        final Context context = form.getContext();
         final TextView label = new TextView(context);
         label.setText(title);
         label.setPadding(0, 12, 0, 2);
@@ -755,28 +755,35 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     }
 
     private void showGoldBatchDownloadDialog() {
-        final List<StreamInfoItem> selected = infoListAdapter.getSelectedStreams();
+        showGoldBatchDownloadDialog(this, infoListAdapter.getSelectedStreams(),
+                () -> infoListAdapter.clearStreamSelection());
+    }
+
+    public static void showGoldBatchDownloadDialog(
+            @NonNull final androidx.fragment.app.Fragment fragment,
+            @NonNull final List<StreamInfoItem> selected,
+            @NonNull final Runnable onStarted) {
         if (selected.isEmpty()) {
             return;
         }
-        final Context context = requireContext();
+        final Context context = fragment.requireContext();
         final LinearLayout form = new LinearLayout(context);
         form.setOrientation(LinearLayout.VERTICAL);
-        final int padding = (int) (16 * getResources().getDisplayMetrics().density);
+        final int padding = (int) (16 * fragment.getResources().getDisplayMetrics().density);
         form.setPadding(padding, 4, padding, 4);
 
         final Spinner type = goldSpinner(form, R.string.gold_multi_download,
-                new String[]{getString(R.string.gold_batch_video),
-                        getString(R.string.gold_batch_audio)});
+                new String[]{fragment.getString(R.string.gold_batch_video),
+                        fragment.getString(R.string.gold_batch_audio)});
         final Spinner quality = goldSpinner(form, R.string.gold_batch_select_quality,
-                new String[]{getString(R.string.gold_batch_quality_auto),
+                new String[]{fragment.getString(R.string.gold_batch_quality_auto),
                         "360p", "480p", "720p", "1080p"});
         final Spinner format = goldSpinner(form, R.string.gold_batch_select_audio_format,
-                new String[]{getString(R.string.gold_batch_audio_format_auto),
-                        getString(R.string.gold_batch_audio_format_mp3),
-                        getString(R.string.gold_batch_audio_format_m4a),
-                        getString(R.string.gold_batch_audio_format_opus),
-                        getString(R.string.gold_batch_audio_format_webm)});
+                new String[]{fragment.getString(R.string.gold_batch_audio_format_auto),
+                        fragment.getString(R.string.gold_batch_audio_format_mp3),
+                        fragment.getString(R.string.gold_batch_audio_format_m4a),
+                        fragment.getString(R.string.gold_batch_audio_format_opus),
+                        fragment.getString(R.string.gold_batch_audio_format_webm)});
         final TextView formatHint = new TextView(context);
         formatHint.setText(R.string.gold_batch_audio_format_note);
         form.addView(formatHint);
@@ -789,7 +796,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         final EditText musicPrefix = new EditText(context);
         musicPrefix.setSingleLine(true);
         musicPrefix.setHint(R.string.gold_music_prefix_hint);
-        musicPrefix.setContentDescription(getString(R.string.gold_music_prefix_title));
+        musicPrefix.setContentDescription(fragment.getString(R.string.gold_music_prefix_title));
         prefixGroup.addView(musicPrefix);
         final TextView prefixNote = new TextView(context);
         prefixNote.setText(R.string.gold_music_prefix_summary);
@@ -800,10 +807,10 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         form.addView(prefixGroup);
 
         final Spinner track = goldSpinner(form, R.string.gold_batch_select_track,
-                new String[]{getString(R.string.gold_batch_track_auto),
-                        getString(R.string.gold_batch_track_german_original),
-                        getString(R.string.gold_batch_track_german_dubbed),
-                        getString(R.string.gold_batch_track_video_audio)});
+                new String[]{fragment.getString(R.string.gold_batch_track_auto),
+                        fragment.getString(R.string.gold_batch_track_german_original),
+                        fragment.getString(R.string.gold_batch_track_german_dubbed),
+                        fragment.getString(R.string.gold_batch_track_video_audio)});
         final AdapterView.OnItemSelectedListener formatVisibility =
                 new AdapterView.OnItemSelectedListener() {
                     @Override
@@ -831,11 +838,11 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         final ScrollView scroll = new ScrollView(context);
         scroll.addView(form);
         new AlertDialog.Builder(context)
-                .setTitle(getString(R.string.gold_multi_download_count, selected.size()))
+                .setTitle(fragment.getString(R.string.gold_multi_download_count, selected.size()))
                 .setView(scroll)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.download, (dialog, which) -> {
-                    if (!PermissionHelper.checkStoragePermissions(requireActivity(),
+                    if (!PermissionHelper.checkStoragePermissions(fragment.requireActivity(),
                             PermissionHelper.DOWNLOAD_DIALOG_REQUEST_CODE)) {
                         return;
                     }
@@ -861,7 +868,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
                                     musicPrefix.getText().toString(), musicNumbering.isChecked(),
                                     wifiOnly.isChecked());
                     BatchDownloadStarter.start(context, selected, options);
-                    infoListAdapter.clearStreamSelection();
+                    onStarted.run();
                 })
                 .show();
     }
