@@ -221,9 +221,15 @@ public final class PopupPlayerUi extends VideoPlayerUi {
     public void onBroadcastReceived(final Intent intent) {
         super.onBroadcastReceived(intent);
         if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
+            if (anyPopupViewIsNull() || isPopupClosing) {
+                return;
+            }
+            final int oldWidth = screenWidth;
+            final int oldHeight = screenHeight;
             updateScreenSize();
-            changePopupSize(popupLayoutParams.width);
-            checkPopupPositionBounds();
+            if (oldWidth != screenWidth || oldHeight != screenHeight) {
+                changePopupSize(popupLayoutParams.width);
+            }
         } else if (player.isPlaying() || player.isLoading()) {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                 // Use only audio source when screen turns off while popup player is playing
@@ -260,10 +266,10 @@ public final class PopupPlayerUi extends VideoPlayerUi {
             return;
         }
 
-        popupLayoutParams.x = MathUtils.clamp(popupLayoutParams.x, 0, screenWidth
-                - popupLayoutParams.width);
-        popupLayoutParams.y = MathUtils.clamp(popupLayoutParams.y, 0, screenHeight
-                - popupLayoutParams.height);
+        popupLayoutParams.x = MathUtils.clamp(popupLayoutParams.x, 0, Math.max(0, screenWidth
+                - popupLayoutParams.width));
+        popupLayoutParams.y = MathUtils.clamp(popupLayoutParams.y, 0, Math.max(0, screenHeight
+                - popupLayoutParams.height));
     }
 
     public void updateScreenSize() {
@@ -302,8 +308,18 @@ public final class PopupPlayerUi extends VideoPlayerUi {
         }
 
         final float minimumWidth = context.getResources().getDimension(R.dimen.popup_minimum_width);
-        final int actualWidth = MathUtils.clamp(width, (int) minimumWidth, screenWidth);
-        final int actualHeight = (int) getMinimumVideoHeight(width);
+        final int maxWidth = Math.max(1, Math.min(screenWidth, (int) (screenHeight * 16f / 9f)));
+        final int actualWidth = MathUtils.clamp(width, Math.min((int) minimumWidth, maxWidth), maxWidth);
+        final int actualHeight = Math.max(1, (int) getMinimumVideoHeight(actualWidth));
+        final int oldX = popupLayoutParams.x;
+        final int oldY = popupLayoutParams.y;
+        if (popupLayoutParams.width == actualWidth && popupLayoutParams.height == actualHeight) {
+            checkPopupPositionBounds();
+            if (oldX != popupLayoutParams.x || oldY != popupLayoutParams.y) {
+                windowManager.updateViewLayout(binding.getRoot(), popupLayoutParams);
+            }
+            return;
+        }
         if (DEBUG) {
             Log.d(TAG, "updatePopupSize() updated values:"
                     + "  width = [" + actualWidth + "], height = [" + actualHeight + "]");
@@ -311,6 +327,7 @@ public final class PopupPlayerUi extends VideoPlayerUi {
 
         popupLayoutParams.width = actualWidth;
         popupLayoutParams.height = actualHeight;
+        checkPopupPositionBounds();
         binding.surfaceView.setHeights(popupLayoutParams.height, popupLayoutParams.height);
         windowManager.updateViewLayout(binding.getRoot(), popupLayoutParams);
     }
@@ -409,7 +426,7 @@ public final class PopupPlayerUi extends VideoPlayerUi {
             Log.d(TAG, "changePopupWindowFlags() called with: flags = [" + flags + "]");
         }
 
-        if (!anyPopupViewIsNull()) {
+        if (!anyPopupViewIsNull() && !isPopupClosing && popupLayoutParams.flags != flags) {
             popupLayoutParams.flags = flags;
             windowManager.updateViewLayout(binding.getRoot(), popupLayoutParams);
         }
@@ -509,7 +526,7 @@ public final class PopupPlayerUi extends VideoPlayerUi {
                 IDLE_WINDOW_FLAGS,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.LEFT | Gravity.TOP;
-        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
 
         final int centerX = (int) (screenWidth / 2f - popupWidth / 2f);
         final int centerY = (int) (screenHeight / 2f - popupHeight / 2f);
