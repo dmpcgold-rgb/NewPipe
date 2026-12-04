@@ -423,8 +423,10 @@ public final class Player implements PlaybackListener, Listener {
                     if (newQueue == null) {
                         return;
                     }
-                    final PlayQueueItem newItem = newQueue.getStreams().get(0);
-                    playQueue.enqueueNext(newItem, false);
+                    final List<PlayQueueItem> nextItems = newQueue.getStreams();
+                    for (int i = nextItems.size() - 1; i >= 0; i--) {
+                        playQueue.enqueueNext(nextItems.get(i), false);
+                    }
                     return;
                 }
 
@@ -497,6 +499,22 @@ public final class Player implements PlaybackListener, Listener {
 
         // branching parameters for below
         final boolean samePlayQueue = playQueue != null && playQueue.equalStreamsAndIndex(newQueue);
+
+        // Reopening the currently playing video must not replace a populated queue.
+        if (!exoPlayerIsNull() && playQueue != null && !playQueue.isDisposed()
+                && playQueue.size() > 1 && newQueue.size() == 1
+                && newQueue.getItem() != null
+                && newQueue.getItem().isSameItem(playQueue.getItem())) {
+            final long position = newQueue.getItem().getRecoveryPosition();
+            if (position != PlayQueueItem.RECOVERY_UNSET) {
+                simpleExoPlayer.seekTo(playQueue.getIndex(), position);
+            }
+            simpleExoPlayer.setPlayWhenReady(playWhenReady);
+            if (isStopped()) {
+                reloadPlayQueueManager();
+            }
+            return;
+        }
 
         /*
          * TODO As seen in #7427 this does not work:
@@ -1705,7 +1723,12 @@ public final class Player implements PlaybackListener, Listener {
                 // A YouTube stream may become forbidden while ExoPlayer loads the next range.
                 // Refresh stream extraction instead of immediately skipping the queue item.
                 if (isYoutubeHttp403(error) && playQueue != null
-                        && !exoPlayerIsNull() && goldHttp403Retries < 2) {
+                        && !exoPlayerIsNull()) {
+                    if (goldHttp403Retries >= 2) {
+                        setRecovery();
+                        simpleExoPlayer.pause();
+                        break;
+                    }
                     goldHttp403Retries++;
                     setRecovery();
                     final PlayQueueItem failedItem = playQueue.getItem();
