@@ -59,7 +59,6 @@ import android.media.audiofx.AudioEffect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -251,7 +250,6 @@ public final class Player implements PlaybackListener, Listener {
     private boolean goldOutroSkipped;
     private final Handler goldRetryHandler = new Handler(Looper.getMainLooper());
     private int goldNetworkRetries;
-    private long goldNetworkRetryWindow;
     @Nullable
     private AudioEffect goldDynamicsProcessor;
 
@@ -1321,6 +1319,8 @@ public final class Player implements PlaybackListener, Listener {
         UIs.call(PlayerUi::onPlaying);
         sleepTimer.onPlaybackStarted();
         goldNetworkRetries = 0;
+        goldHttp403Retries = 0;
+        goldRetryHandler.removeCallbacksAndMessages(null);
     }
 
     private void onBuffering() {
@@ -1724,19 +1724,8 @@ public final class Player implements PlaybackListener, Listener {
                 // Refresh stream extraction instead of immediately skipping the queue item.
                 if (isYoutubeHttp403(error) && playQueue != null
                         && !exoPlayerIsNull()) {
-                    if (goldHttp403Retries >= 2) {
-                        setRecovery();
-                        simpleExoPlayer.pause();
-                        break;
-                    }
-                    goldHttp403Retries++;
-                    setRecovery();
-                    final PlayQueueItem failedItem = playQueue.getItem();
-                    if (failedItem != null) {
-                        org.schabi.newpipe.util.InfoCache.getInstance().removeInfo(
-                                failedItem.getServiceId(), failedItem.getUrl(),
-                                org.schabi.newpipe.util.InfoCache.Type.STREAM);
-                    }
+                    goldHttp403Retries = Math.min(7, goldHttp403Retries + 1);
+                    preserveGoldRetryPosition();
                     scheduleGoldRetry(goldHttp403Retries);
                     isCatchableException = true;
                     onBuffering();
@@ -1760,23 +1749,12 @@ public final class Player implements PlaybackListener, Listener {
             case ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:
             case ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT:
             case ERROR_CODE_UNSPECIFIED:
-                // Limit rapid retries so an unavailable source does not continuously reload.
-                final long now = SystemClock.elapsedRealtime();
-                if (now - goldNetworkRetryWindow > 60_000L) {
-                    goldNetworkRetryWindow = now;
-                    goldNetworkRetries = 0;
-                }
-                if (++goldNetworkRetries <= 3) {
-                    setRecovery();
+                if (!exoPlayerIsNull() && playQueue != null) {
+                    goldNetworkRetries = Math.min(7, goldNetworkRetries + 1);
+                    preserveGoldRetryPosition();
                     scheduleGoldRetry(goldNetworkRetries);
                     isCatchableException = true;
                     onBuffering();
-                } else {
-                    // Keep the queue available for a manual retry after connectivity returns.
-                    setRecovery();
-                    if (!exoPlayerIsNull()) {
-                        simpleExoPlayer.pause();
-                    }
                 }
                 break;
             default:
@@ -1794,28 +1772,41 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    private void preserveGoldRetryPosition() {
+        if (playQueue != null && playQueue.getItem() != null
+                && playQueue.getItem().getRecoveryPosition() == PlayQueueItem.RECOVERY_UNSET) {
+            setRecovery();
+        }
+    }
+
     private void scheduleGoldRetry(final int attempt) {
         final PlayQueue expectedQueue = playQueue;
         if (expectedQueue == null || exoPlayerIsNull()) {
             return;
         }
         final PlayQueueItem expectedItem = expectedQueue.getItem();
-        final boolean wasPlaying = simpleExoPlayer.getPlayWhenReady();
+        if (expectedItem == null || !simpleExoPlayer.getPlayWhenReady()) {
+            return;
+        }
         goldRetryHandler.removeCallbacksAndMessages(null);
         goldRetryHandler.postDelayed(() -> {
             if (playQueue != expectedQueue || exoPlayerIsNull()
                     || expectedQueue.getItem() != expectedItem
-                    || (wasPlaying && !simpleExoPlayer.getPlayWhenReady())) {
+                    || !simpleExoPlayer.getPlayWhenReady()) {
                 return;
             }
+            org.schabi.newpipe.util.InfoCache.getInstance().removeInfo(
+                    expectedItem.getServiceId(), expectedItem.getUrl(),
+                    org.schabi.newpipe.util.InfoCache.Type.STREAM);
             reloadPlayQueueManager();
-        }, Math.min(8000L, 1000L << Math.min(3, Math.max(0, attempt - 1))));
+        }, Math.min(60_000L, 1000L << Math.min(6, Math.max(0, attempt - 1))));
     }
 
     private int goldHttp403Retries = 0;
 
     private boolean isYoutubeHttp403(@NonNull final PlaybackException error) {
-        if (currentMetadata == null || currentMetadata.getServiceId() != YouTube.getServiceId()) {
+        if (playQueue == null || playQueue.getItem() == null
+                || playQueue.getItem().getServiceId() != YouTube.getServiceId()) {
             return false;
         }
         Throwable cause = error;
