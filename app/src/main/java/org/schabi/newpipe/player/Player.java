@@ -115,6 +115,7 @@ import org.schabi.newpipe.player.mediasession.MediaSessionPlayerUi;
 import org.schabi.newpipe.player.notification.NotificationPlayerUi;
 import org.schabi.newpipe.player.playback.MediaSourceManager;
 import org.schabi.newpipe.player.playback.PlaybackListener;
+import org.schabi.newpipe.player.playqueue.GoldQueueStore;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
@@ -253,6 +254,8 @@ public final class Player implements PlaybackListener, Listener {
     private boolean goldOutroSkipped;
     private final Handler goldRetryHandler = new Handler(Looper.getMainLooper());
     private int goldNetworkRetries;
+    private long goldLastQueueSave;
+    private final SerialDisposable goldQueueSubscription = new SerialDisposable();
     private boolean goldRecoveryPending;
     @Nullable
     private ConnectivityManager.NetworkCallback goldNetworkCallback;
@@ -667,6 +670,12 @@ public final class Player implements PlaybackListener, Listener {
         goldHttp403Retries = 0;
         playQueue = queue;
         playQueue.init();
+        final var queueEvents = playQueue.getBroadcastReceiver();
+        if (queueEvents != null) {
+            goldQueueSubscription.set(queueEvents.subscribe(event -> saveGoldQueue(),
+                    error -> Log.w(TAG, "Gold queue observer failed", error)));
+        }
+        saveGoldQueue();
         reloadPlayQueueManager();
 
         UIs.call(PlayerUi::initPlayback);
@@ -724,6 +733,7 @@ public final class Player implements PlaybackListener, Listener {
     //region Destroy and recovery
 
     private void destroyPlayer() {
+        goldQueueSubscription.set(null);
         unregisterGoldNetworkCallback();
         goldRecoveryPending = false;
         goldRetryHandler.removeCallbacksAndMessages(null);
@@ -762,6 +772,7 @@ public final class Player implements PlaybackListener, Listener {
 
         saveStreamProgressState();
         setRecovery();
+        saveGoldQueue();
         stopActivityBinding();
 
         sleepTimer.dispose();
@@ -1082,10 +1093,32 @@ public final class Player implements PlaybackListener, Listener {
     //////////////////////////////////////////////////////////////////////////*/
     //region Progress loop and updates
 
+    private void saveGoldQueue() {
+        if (playQueue == null) {
+            return;
+        }
+        long position = PlayQueueItem.RECOVERY_UNSET;
+        final PlayQueueItem item = playQueue.getItem();
+        if (item != null) {
+            position = item.getRecoveryPosition();
+            if (!exoPlayerIsNull() && isPrepared
+                    && playQueue.getIndex() == simpleExoPlayer.getCurrentMediaItemIndex()
+                    && !simpleExoPlayer.getCurrentTimeline().isEmpty()) {
+                position = Math.max(0L, simpleExoPlayer.getContentPosition());
+            }
+        }
+        GoldQueueStore.save(context, playQueue, position,
+                !exoPlayerIsNull() && simpleExoPlayer.getPlayWhenReady());
+        goldLastQueueSave = android.os.SystemClock.elapsedRealtime();
+    }
+
     private void onUpdateProgress(final int currentProgress,
                                   final int duration,
                                   final int bufferPercent) {
         if (isPrepared) {
+            if (android.os.SystemClock.elapsedRealtime() - goldLastQueueSave >= 30_000L) {
+                saveGoldQueue();
+            }
             UIs.call(ui -> ui.onUpdateProgress(currentProgress, duration, bufferPercent));
             notifyProgressUpdateToListeners(currentProgress, duration, bufferPercent);
             maybeGoldSkipIntroOutro(currentProgress, duration);
@@ -2044,6 +2077,7 @@ public final class Player implements PlaybackListener, Listener {
 
         simpleExoPlayer.play();
         saveStreamProgressState();
+        saveGoldQueue();
     }
 
     public void pause() {
@@ -2058,6 +2092,7 @@ public final class Player implements PlaybackListener, Listener {
 
         simpleExoPlayer.pause();
         saveStreamProgressState();
+        saveGoldQueue();
     }
 
     public void playPause() {
