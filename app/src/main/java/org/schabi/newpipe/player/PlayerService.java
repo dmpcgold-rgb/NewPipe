@@ -21,6 +21,9 @@ package org.schabi.newpipe.player;
 
 import android.content.Context;
 import android.content.Intent;
+
+import org.schabi.newpipe.player.playqueue.GoldQueueStore;
+import org.schabi.newpipe.util.NavigationHelper;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -122,7 +125,21 @@ public final class PlayerService extends MediaBrowserServiceCompat {
     }
 
     @Override
-    public int onStartCommand(final Intent intent, final int flags, final int startId) {
+    public int onStartCommand(final Intent incomingIntent, final int flags, final int startId) {
+        final Intent intent;
+        if (incomingIntent == null) {
+            final var restoredQueue = GoldQueueStore.restore(this);
+            if (restoredQueue == null) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            intent = NavigationHelper.getPlayerIntent(this, PlayerService.class,
+                    restoredQueue, PlayerIntentType.AllOthers)
+                    .putExtra(Player.PLAYER_TYPE, PlayerType.AUDIO)
+                    .putExtra(Player.PLAY_WHEN_READY, GoldQueueStore.wasPlaying(this));
+        } else {
+            intent = incomingIntent;
+        }
         if (DEBUG) {
             Log.d(TAG, "onStartCommand() called with: intent = [" + intent
                     + "], extras = [" + BundleKt.toDebugString(intent.getExtras())
@@ -176,7 +193,7 @@ public final class PlayerService extends MediaBrowserServiceCompat {
         player.UIs().get(MediaSessionPlayerUi.class)
                 .ifPresent(ui -> ui.handleMediaButtonIntent(intent));
 
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     public void stopForImmediateReusing() {
