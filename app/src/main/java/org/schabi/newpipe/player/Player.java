@@ -56,6 +56,9 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.audiofx.AudioEffect;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -250,6 +253,9 @@ public final class Player implements PlaybackListener, Listener {
     private boolean goldOutroSkipped;
     private final Handler goldRetryHandler = new Handler(Looper.getMainLooper());
     private int goldNetworkRetries;
+    private boolean goldRecoveryPending;
+    @Nullable
+    private ConnectivityManager.NetworkCallback goldNetworkCallback;
     @Nullable
     private AudioEffect goldDynamicsProcessor;
 
@@ -696,6 +702,7 @@ public final class Player implements PlaybackListener, Listener {
         audioReactor = new AudioReactor(context, simpleExoPlayer);
 
         registerBroadcastReceiver();
+        registerGoldNetworkCallback();
 
         // Setup UIs
         UIs.call(PlayerUi::initPlayer);
@@ -717,6 +724,8 @@ public final class Player implements PlaybackListener, Listener {
     //region Destroy and recovery
 
     private void destroyPlayer() {
+        unregisterGoldNetworkCallback();
+        goldRecoveryPending = false;
         goldRetryHandler.removeCallbacksAndMessages(null);
         if (DEBUG) {
             Log.d(TAG, "destroyPlayer() called");
@@ -1320,6 +1329,7 @@ public final class Player implements PlaybackListener, Listener {
         sleepTimer.onPlaybackStarted();
         goldNetworkRetries = 0;
         goldHttp403Retries = 0;
+        goldRecoveryPending = false;
         goldRetryHandler.removeCallbacksAndMessages(null);
     }
 
@@ -1779,6 +1789,48 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    private void registerGoldNetworkCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return;
+        }
+        final ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        if (manager == null || goldNetworkCallback != null) {
+            return;
+        }
+        final ConnectivityManager.NetworkCallback callback =
+                new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onCapabilitiesChanged(@NonNull final Network network,
+                            @NonNull final NetworkCapabilities capabilities) {
+                        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                            goldRetryHandler.post(() -> {
+                                if (goldNetworkCallback == this && goldRecoveryPending) {
+                                    scheduleGoldRetry(1);
+                                }
+                            });
+                        }
+                    }
+                };
+        try {
+            manager.registerDefaultNetworkCallback(callback);
+            goldNetworkCallback = callback;
+        } catch (final RuntimeException exception) {
+            Log.w(TAG, "Gold network callback unavailable; timed retries remain active", exception);
+        }
+    }
+
+    private void unregisterGoldNetworkCallback() {
+        final ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        if (manager != null && goldNetworkCallback != null) {
+            try {
+                manager.unregisterNetworkCallback(goldNetworkCallback);
+            } catch (final IllegalArgumentException exception) {
+                Log.w(TAG, "Gold network callback already unregistered", exception);
+            }
+        }
+        goldNetworkCallback = null;
+    }
+
     private void scheduleGoldRetry(final int attempt) {
         final PlayQueue expectedQueue = playQueue;
         if (expectedQueue == null || exoPlayerIsNull()) {
@@ -1788,6 +1840,7 @@ public final class Player implements PlaybackListener, Listener {
         if (expectedItem == null || !simpleExoPlayer.getPlayWhenReady()) {
             return;
         }
+        goldRecoveryPending = true;
         goldRetryHandler.removeCallbacksAndMessages(null);
         goldRetryHandler.postDelayed(() -> {
             if (playQueue != expectedQueue || exoPlayerIsNull()
@@ -1994,6 +2047,7 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     public void pause() {
+        goldRecoveryPending = false;
         goldRetryHandler.removeCallbacksAndMessages(null);
         if (DEBUG) {
             Log.d(TAG, "pause() called");
