@@ -48,6 +48,16 @@ public final class GoldQueueStore {
         }
     }
 
+    public static boolean wasPlaying(final Context context) {
+        try {
+            final String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY, "{}");
+            return new JSONObject(raw).optBoolean("playing", false);
+        } catch (final JSONException | RuntimeException error) {
+            return false;
+        }
+    }
+
     @Nullable
     public static PlayQueue restore(final Context context) {
         final String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
