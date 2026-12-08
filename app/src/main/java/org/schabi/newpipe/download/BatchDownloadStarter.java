@@ -306,7 +306,9 @@ public final class BatchDownloadStarter implements ServiceConnection {
                 } catch (final Exception exception) {
                     failedInSession++;
                     processedInSession++;
-                    final String reason = exception.getClass().getSimpleName();
+                    final String reason = item.serviceId == ServiceList.SoundCloud.getServiceId()
+                            ? soundCloudFailureMessage(exception)
+                            : exception.getClass().getSimpleName();
                     if (firstFailureReason == null) {
                         firstFailureReason = reason;
                     }
@@ -317,6 +319,27 @@ public final class BatchDownloadStarter implements ServiceConnection {
         }).subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(this::finish, error -> finish());
+    }
+
+    private String soundCloudFailureMessage(final Exception failure) {
+        final int message;
+        switch (SoundCloudDownloadIssue.classify(failure)) {
+            case GO_PLUS:
+                message = R.string.soundcloud_go_plus_content;
+                break;
+            case REGION:
+                message = R.string.georestricted_content;
+                break;
+            case NO_STREAM:
+                message = R.string.gold_soundcloud_no_compatible_audio;
+                break;
+            case NETWORK:
+                message = R.string.network_error;
+                break;
+            default:
+                message = R.string.gold_soundcloud_lookup_failed;
+        }
+        return appContext.getString(message);
     }
 
     @Nullable
@@ -662,7 +685,7 @@ public final class BatchDownloadStarter implements ServiceConnection {
         mainHandler.post(() -> {
             final String summary = appContext.getString(R.string.gold_batch_result,
                     queuedInSession, processedInSession, failedInSession, skippedInSession);
-            final String message = firstFailureReason == null ? summary
+            final String message = firstFailureReason == null || queuedInSession > 0 ? summary
                     : appContext.getString(R.string.gold_batch_failed_reason,
                             failedInSession, firstFailureReason);
             Toast.makeText(appContext, message, Toast.LENGTH_LONG).show();

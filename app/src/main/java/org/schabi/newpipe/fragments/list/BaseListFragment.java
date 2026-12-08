@@ -40,6 +40,7 @@ import org.schabi.newpipe.download.BatchDownloadStarter;
 import org.schabi.newpipe.download.BatchDownloadStore;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.extractor.InfoItem;
+import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.fragments.BaseStateFragment;
 import org.schabi.newpipe.fragments.OnScrollBelowItemsListener;
@@ -804,6 +805,10 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         final Spinner type = goldSpinner(form, R.string.gold_multi_download,
                 new String[]{fragment.getString(R.string.gold_batch_video),
                         fragment.getString(R.string.gold_batch_audio)});
+        if (selected.stream().allMatch(item ->
+                item.getServiceId() == ServiceList.SoundCloud.getServiceId())) {
+            type.setSelection(1);
+        }
         final Spinner quality = goldSpinner(form, R.string.gold_batch_select_quality,
                 new String[]{fragment.getString(R.string.gold_batch_quality_auto),
                         "360p", "480p", "720p", "1080p"});

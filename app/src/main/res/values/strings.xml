@@ -1079,4 +1079,5 @@
     <string name="gold_link_download_summary">Direct downloads started: %1$d · SoundCloud tracks submitted: %2$d · Unsupported links: %3$d · Already in queue: %4$d · Direct downloads not started: %5$d</string>
     <string name="gold_soundcloud_no_compatible_audio">SoundCloud has no compatible audio file for this track. Stream-only tracks cannot be saved here.</string>
     <string name="gold_soundcloud_audio_only">SoundCloud provides audio only. Select Audio instead of Video.</string>
+    <string name="gold_soundcloud_lookup_failed">Could not check the SoundCloud audio availability.</string>
 </resources>

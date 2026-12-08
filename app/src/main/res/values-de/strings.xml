@@ -994,4 +994,6 @@
     <string name="gold_link_download_summary">Direkte Downloads gestartet: %1$d · SoundCloud-Titel zur Prüfung eingereiht: %2$d · Nicht unterstützte Links: %3$d · Bereits eingereiht: %4$d · Direkte Downloads nicht gestartet: %5$d</string>
     <string name="gold_soundcloud_no_compatible_audio">Für diesen SoundCloud-Titel ist keine kompatible Audiodatei verfügbar. Reine Streams lassen sich hier nicht speichern.</string>
     <string name="gold_soundcloud_audio_only">SoundCloud liefert nur Ton. Wähle Audio statt Video.</string>
+    <string name="gold_soundcloud_lookup_failed">SoundCloud-Audio konnte nicht geprüft werden.</string>
+    <string name="gold_batch_failed_reason">%1$d Downloads fehlgeschlagen: %2$s</string>
 </resources>
