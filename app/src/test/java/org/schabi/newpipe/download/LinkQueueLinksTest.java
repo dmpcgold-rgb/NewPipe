@@ -73,6 +73,44 @@ public class LinkQueueLinksTest {
     }
 
     @Test
+    public void soundCloudMobileTrackWithAlbumContextUsesCanonicalTrack() {
+        final String mobile = "https://m.soundcloud.com/demo-artist/test-track"
+                + "?in=demo-artist%2Fsets%2Ftest-album";
+        assertEquals(LinkQueueLinks.SoundCloudLinkType.TRACK,
+                LinkQueueLinks.soundCloudLinkType(mobile));
+        assertEquals("https://soundcloud.com/demo-artist/test-track",
+                LinkQueueLinks.soundCloudPermalink(mobile));
+        assertFalse(LinkQueueLinks.isDirectMedia(mobile));
+    }
+
+    @Test
+    public void soundCloudAlbumIsNotSentToTheTrackDownloader() {
+        final String album = "https://m.soundcloud.com/demo-artist/sets/"
+                + "test-album/?utm_source=clipboard#anchor";
+        assertEquals(LinkQueueLinks.SoundCloudLinkType.PLAYLIST,
+                LinkQueueLinks.soundCloudLinkType(album));
+        assertEquals("https://soundcloud.com/demo-artist/sets/test-album",
+                LinkQueueLinks.soundCloudPermalink(album));
+        assertEquals(LinkQueueLinks.SoundCloudLinkType.TRACK,
+                LinkQueueLinks.soundCloudLinkType("https://soundcloud.com/sets/track"));
+    }
+
+    @Test
+    public void soundCloudRejectsNonPermalinksAndLookalikes() {
+        for (final String url : List.of(
+                "https://soundcloud.com.attacker.test/artist/tune",
+                "https://soundcloud.com@attacker.test/artist/tune",
+                "https://soundcloud.com:444/artist/tune",
+                "https://soundcloud.com/artist/likes",
+                "https://soundcloud.com/artist",
+                "https://soundcloud.com/artist/track%2fother",
+                "https://soundcloud.com/artist/track/private-token")) {
+            assertEquals(url, LinkQueueLinks.SoundCloudLinkType.NONE,
+                    LinkQueueLinks.soundCloudLinkType(url));
+        }
+    }
+
+    @Test
     public void rejectsInsecureAndLocalAddresses() {
         assertFalse(LinkQueueLinks.isSafeHttps("http://example.org/video.mp4"));
         assertFalse(LinkQueueLinks.isSafeHttps("https://localhost/video.mp4"));

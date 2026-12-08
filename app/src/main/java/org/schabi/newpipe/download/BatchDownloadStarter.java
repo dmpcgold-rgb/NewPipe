@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.MediaFormat;
+import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -328,6 +329,11 @@ public final class BatchDownloadStarter implements ServiceConnection {
                     item.audioOnly ? audioStorage : videoStorage;
             final DownloadManager downloads = manager;
             if (spec == null) {
+                if (item.serviceId == ServiceList.SoundCloud.getServiceId()) {
+                    return appContext.getString(item.audioOnly
+                            ? R.string.gold_soundcloud_no_compatible_audio
+                            : R.string.gold_soundcloud_audio_only);
+                }
                 if (item.audioOnly && !BatchDownloadStore.FORMAT_AUTO.equals(item.audioFormat)) {
                     return appContext.getString(R.string.gold_batch_format_not_offered,
                             item.audioFormat.toUpperCase(Locale.ROOT));

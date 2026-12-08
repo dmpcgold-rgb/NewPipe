@@ -24,6 +24,66 @@ public final class LinkQueueLinks {
     private static final String[] EXTENSIONS =
             {".mp4", ".m4v", ".webm", ".mov", ".mp3", ".m4a", ".ogg", ".oga"};
 
+    private static final Pattern SOUNDCLOUD_TRACK =
+            Pattern.compile("/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+");
+    private static final Pattern SOUNDCLOUD_PLAYLIST =
+            Pattern.compile("/[a-zA-Z0-9_-]+/sets/[a-zA-Z0-9_-]+");
+    private static final List<String> SOUNDCLOUD_PROFILE_TABS = List.of(
+            "tracks", "albums", "sets", "popular-tracks", "reposts",
+            "likes", "followers", "following");
+
+    public enum SoundCloudLinkType {
+        NONE, TRACK, PLAYLIST
+    }
+
+    /**
+     * Accept public track and album permalinks on the desktop and mobile hosts.
+     * Sharing context (such as ?in=...) must not make the same track a different download.
+     *
+     * @param value link to normalize
+     * @return canonical permalink, or the empty string for unsupported links
+     */
+    public static String soundCloudPermalink(final String value) {
+        if (value == null || !isSafeHttps(value)) {
+            return "";
+        }
+        try {
+            final URI uri = new URI(value);
+            final String host = uri.getHost().toLowerCase(Locale.ROOT);
+            if ((!host.equals("soundcloud.com") && !host.equals("m.soundcloud.com")
+                    && !host.equals("www.soundcloud.com"))
+                    || (uri.getPort() != -1 && uri.getPort() != 443)) {
+                return "";
+            }
+            final String path = uri.getRawPath().replaceFirst("/$", "");
+            if (SOUNDCLOUD_PLAYLIST.matcher(path).matches()) {
+                return "https://soundcloud.com" + path;
+            }
+            if (SOUNDCLOUD_TRACK.matcher(path).matches()) {
+                final String[] segments = path.substring(1).split("/");
+                if (!SOUNDCLOUD_PROFILE_TABS.contains(segments[1].toLowerCase(Locale.ROOT))) {
+                    return "https://soundcloud.com" + path;
+                }
+            }
+        } catch (final URISyntaxException ignored) {
+            // The input is not a supported permalink.
+        }
+        return "";
+    }
+
+    public static SoundCloudLinkType soundCloudLinkType(final String value) {
+        return soundCloudTypeOfPermalink(soundCloudPermalink(value));
+    }
+
+    static SoundCloudLinkType soundCloudTypeOfPermalink(final String link) {
+        if (link.isEmpty()) {
+            return SoundCloudLinkType.NONE;
+        }
+        final String path = link.substring("https://soundcloud.com".length());
+        return SOUNDCLOUD_PLAYLIST.matcher(path).matches()
+                ? SoundCloudLinkType.PLAYLIST : SoundCloudLinkType.TRACK;
+    }
+
     private LinkQueueLinks() {
     }
 

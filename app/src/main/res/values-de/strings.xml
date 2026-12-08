@@ -981,4 +981,17 @@
     <string name="gold_error_unknown">Genaue Ursache konnte nicht ermittelt werden</string>
     <string name="gold_error_unknown_advice">Technische Details kopieren und wiederkehrenden Fehler melden.</string>
     <string name="gold_error_requested_host">Aufgerufener Seiten-Host (kann vom fehlgeschlagenen DNS-Host abweichen): %1$s</string>
+    <string name="gold_link_soundcloud_help">SoundCloud-Titel kommen in die Audio-Warteschlange. Gespeichert wird nur, wenn eine kompatible Datei verfügbar ist. Alben öffnen sich zur Titelauswahl.</string>
+    <string name="gold_link_soundcloud_track">SoundCloud · Titel (Audio)</string>
+    <string name="gold_link_soundcloud_playlist">SoundCloud · Album / Playlist</string>
+    <plurals name="gold_link_soundcloud_count">
+        <item quantity="one">%d SoundCloud-Link</item>
+        <item quantity="other">%d SoundCloud-Links</item>
+    </plurals>
+    <string name="gold_link_soundcloud_choose_album">SoundCloud-Album öffnen</string>
+    <string name="gold_link_soundcloud_album_tip">Einen Titel lange drücken, gewünschte Titel markieren und Download → Audio wählen.</string>
+    <string name="gold_link_soundcloud_retry_storage">Speicherzugriff erlauben und danach erneut auf „Auswahl herunterladen“ tippen.</string>
+    <string name="gold_link_download_summary">Direkte Downloads gestartet: %1$d · SoundCloud-Titel zur Prüfung eingereiht: %2$d · Nicht unterstützte Links: %3$d · Bereits eingereiht: %4$d · Direkte Downloads nicht gestartet: %5$d</string>
+    <string name="gold_soundcloud_no_compatible_audio">Für diesen SoundCloud-Titel ist keine kompatible Audiodatei verfügbar. Reine Streams lassen sich hier nicht speichern.</string>
+    <string name="gold_soundcloud_audio_only">SoundCloud liefert nur Ton. Wähle Audio statt Video.</string>
 </resources>

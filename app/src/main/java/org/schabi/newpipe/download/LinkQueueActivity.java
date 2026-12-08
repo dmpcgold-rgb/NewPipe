@@ -20,10 +20,17 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.schabi.newpipe.R;
+import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.util.NavigationHelper;
+import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
@@ -44,12 +51,14 @@ public class LinkQueueActivity extends AppCompatActivity {
     private static final String SAVED_LINKS = "links";
     private static final String SAVED_WIFI_ONLY = "wifi_only";
     private static final int MAX_LINKS = 500;
+    private static final int SOUND_CLOUD_STORAGE_REQUEST = 829;
 
     private final LinkedHashSet<String> links = new LinkedHashSet<>();
     private final Map<String, CheckBox> checks = new LinkedHashMap<>();
     private LinearLayout linkList;
     private EditText linkInput;
     private TextView status;
+    private TextView downloadStatus;
     private CheckBox wifiOnly;
 
     @Override
@@ -115,6 +124,7 @@ public class LinkQueueActivity extends AppCompatActivity {
         root.addView(text("Mehrere HTTPS-Links einfügen oder mit NewPipe teilen. "
                 + "Episodenseiten werden als Links gespeichert. "
                 + "Direkte MP4-, WebM- und Audiodateien können heruntergeladen werden."));
+        root.addView(text(getString(R.string.gold_link_soundcloud_help)));
 
         linkInput = new EditText(this);
         linkInput.setHint("https://... (auch mehrere Links auf einmal)");
@@ -151,6 +161,10 @@ public class LinkQueueActivity extends AppCompatActivity {
 
         status = text("");
         root.addView(status);
+        downloadStatus = text("");
+        downloadStatus.setVisibility(View.GONE);
+        downloadStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        root.addView(downloadStatus);
         linkList = new LinearLayout(this);
         linkList.setOrientation(LinearLayout.VERTICAL);
         root.addView(linkList);
@@ -210,12 +224,26 @@ public class LinkQueueActivity extends AppCompatActivity {
         linkList.removeAllViews();
         checks.clear();
         int direct = 0;
+        int soundCloud = 0;
         for (final String url : links) {
             if (LinkQueueLinks.isDirectMedia(url)) {
                 direct++;
             }
+            final String label;
+            switch (LinkQueueLinks.soundCloudLinkType(url)) {
+                case TRACK:
+                    label = getString(R.string.gold_link_soundcloud_track);
+                    soundCloud++;
+                    break;
+                case PLAYLIST:
+                    label = getString(R.string.gold_link_soundcloud_playlist);
+                    soundCloud++;
+                    break;
+                default:
+                    label = LinkQueueLinks.describe(url);
+            }
             final CheckBox check = new CheckBox(this);
-            check.setText(LinkQueueLinks.describe(url) + "\n" + url);
+            check.setText(label + "\n" + url);
             check.setTextSize(14);
             check.setPadding(0, dp(5), 0, dp(5));
             check.setMinHeight(dp(56));
@@ -223,7 +251,9 @@ public class LinkQueueActivity extends AppCompatActivity {
             checks.put(url, check);
         }
         status.setText(links.size() + " Links gespeichert • " + direct
-                + " direkte Mediendateien\n"
+                + " direkte Mediendateien"
+                + (soundCloud == 0 ? "" : " • " + getResources().getQuantityString(
+                        R.plurals.gold_link_soundcloud_count, soundCloud, soundCloud)) + "\n"
                 + "Webseiten und geschützte Streams sind nicht direkt herunterladbar.");
     }
 
@@ -309,20 +339,85 @@ public class LinkQueueActivity extends AppCompatActivity {
             Toast.makeText(this, "Zuerst Links markieren", Toast.LENGTH_SHORT).show();
             return;
         }
-        final DownloadManager service =
-                (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-        if (service == null) {
-            Toast.makeText(this, "Android-Downloadmanager nicht verfügbar",
+        final List<StreamInfoItem> tracks = new ArrayList<>();
+        final LinkedHashSet<String> albums = new LinkedHashSet<>();
+        final LinkedHashSet<String> seenTracks = new LinkedHashSet<>();
+        final List<String> directFiles = new ArrayList<>();
+        int unsupported = 0;
+        final int soundCloudId = ServiceList.SoundCloud.getServiceId();
+        for (final String url : selected) {
+            final String permalink = LinkQueueLinks.soundCloudPermalink(url);
+            switch (LinkQueueLinks.soundCloudTypeOfPermalink(permalink)) {
+                case TRACK:
+                    if (seenTracks.add(permalink)) {
+                        // An empty preliminary title makes the batch use the real track title.
+                        tracks.add(new StreamInfoItem(soundCloudId, permalink, "",
+                                StreamType.AUDIO_STREAM));
+                    }
+                    break;
+                case PLAYLIST:
+                    albums.add(permalink);
+                    break;
+                default:
+                    if (LinkQueueLinks.isDirectMedia(url)) {
+                        directFiles.add(url);
+                    } else {
+                        unsupported++;
+                    }
+            }
+        }
+
+        // Do not start the other selected downloads before the permission result: on
+        // older Android the user can grant storage access and retry without duplicates.
+        if (!tracks.isEmpty() && !PermissionHelper.checkStoragePermissions(
+                this, SOUND_CLOUD_STORAGE_REQUEST)) {
+            Toast.makeText(this, R.string.gold_link_soundcloud_retry_storage,
                     Toast.LENGTH_LONG).show();
             return;
         }
+        final int queued = downloadDirectFiles(directFiles);
+        final int waiting;
+        if (tracks.isEmpty()) {
+            waiting = 0;
+        } else {
+            waiting = BatchDownloadStore.enqueue(this, tracks, new BatchDownloadStore.Options(
+                    true, "", BatchDownloadStore.AUDIO_AUTO,
+                    BatchDownloadStore.FORMAT_AUTO, wifiOnly.isChecked()));
+            BatchDownloadStarter.resumePending(this);
+        }
+
+        final int duplicates = tracks.size() - waiting;
+        if (!directFiles.isEmpty() || waiting > 0 || unsupported > 0 || duplicates > 0) {
+            downloadStatus.setText(getString(R.string.gold_link_download_summary,
+                    queued, waiting, unsupported, duplicates, directFiles.size() - queued));
+            downloadStatus.setVisibility(View.VISIBLE);
+        }
+
+        if (albums.size() == 1) {
+            openSoundCloudAlbum(albums.iterator().next());
+        } else if (albums.size() > 1) {
+            final String[] choices = albums.toArray(new String[0]);
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.gold_link_soundcloud_choose_album)
+                    .setItems(choices, (dialog, index) -> openSoundCloudAlbum(choices[index]))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+    }
+
+    private void openSoundCloudAlbum(final String permalink) {
+        Toast.makeText(this, R.string.gold_link_soundcloud_album_tip, Toast.LENGTH_LONG).show();
+        startActivity(NavigationHelper.getPlaylistIntent(this,
+                ServiceList.SoundCloud.getServiceId(), permalink));
+    }
+
+    private int downloadDirectFiles(final List<String> directFiles) {
+        final DownloadManager service = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        if (service == null) {
+            return 0;
+        }
         int queued = 0;
-        int unsupported = 0;
-        for (final String url : selected) {
-            if (!LinkQueueLinks.isDirectMedia(url)) {
-                unsupported++;
-                continue;
-            }
+        for (final String url : directFiles) {
             try {
                 final DownloadManager.Request request = new DownloadManager.Request(
                         Uri.parse(url));
@@ -337,13 +432,11 @@ public class LinkQueueActivity extends AppCompatActivity {
                 service.enqueue(request);
                 queued++;
             } catch (final SecurityException | IllegalArgumentException
-                    | IllegalStateException e) {
-                Toast.makeText(this, "Download konnte nicht gestartet werden: "
-                        + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+                    | IllegalStateException ignored) {
+                // Keep processing the selection; the summary counts files not started.
             }
         }
-        Toast.makeText(this, queued + " Downloads gestartet; " + unsupported
-                + " Webseiten/andere Links übersprungen", Toast.LENGTH_LONG).show();
+        return queued;
     }
 
     private void openSystemDownloads() {

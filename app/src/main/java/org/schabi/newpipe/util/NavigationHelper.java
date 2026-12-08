@@ -751,6 +751,12 @@ public final class NavigationHelper {
         return getOpenIntent(context, url, serviceId, StreamingService.LinkType.CHANNEL);
     }
 
+    public static Intent getPlaylistIntent(final Context context,
+                                           final int serviceId,
+                                           final String url) {
+        return getOpenIntent(context, url, serviceId, StreamingService.LinkType.PLAYLIST);
+    }
+
     public static Intent getStreamIntent(final Context context,
                                          final int serviceId,
                                          final String url,

@@ -1066,4 +1066,17 @@
     <string name="gold_error_unknown">Exact cause could not be determined</string>
     <string name="gold_error_unknown_advice">Copy technical details and report persistent failures.</string>
     <string name="gold_error_requested_host">Requested page host (may differ from the host whose DNS failed): %1$s</string>
+    <string name="gold_link_soundcloud_help">SoundCloud: selected tracks go to the audio queue if a compatible file is available. Albums open for track selection.</string>
+    <string name="gold_link_soundcloud_track">SoundCloud · Track (audio)</string>
+    <string name="gold_link_soundcloud_playlist">SoundCloud · Album / playlist</string>
+    <plurals name="gold_link_soundcloud_count">
+        <item quantity="one">%d SoundCloud link</item>
+        <item quantity="other">%d SoundCloud links</item>
+    </plurals>
+    <string name="gold_link_soundcloud_choose_album">Open SoundCloud album</string>
+    <string name="gold_link_soundcloud_album_tip">Press and hold a track, select the tracks you want, then choose Download → Audio.</string>
+    <string name="gold_link_soundcloud_retry_storage">Allow storage access, then tap Download selected again.</string>
+    <string name="gold_link_download_summary">Direct downloads started: %1$d · SoundCloud tracks submitted: %2$d · Unsupported links: %3$d · Already in queue: %4$d · Direct downloads not started: %5$d</string>
+    <string name="gold_soundcloud_no_compatible_audio">SoundCloud has no compatible audio file for this track. Stream-only tracks cannot be saved here.</string>
+    <string name="gold_soundcloud_audio_only">SoundCloud provides audio only. Select Audio instead of Video.</string>
 </resources>
