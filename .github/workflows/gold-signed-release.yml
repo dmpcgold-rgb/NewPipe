@@ -63,7 +63,22 @@ jobs:
           echo "GOLD_SIGNING_KEY_ALIAS=$GOLD_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "GOLD_SIGNING_KEY_PASSWORD=$GOLD_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Test network quality switching
-        run: ./gradlew :app:testReleaseUnitTest -DpackageSuffix=.gold --tests org.schabi.newpipe.player.GoldNetworkQualityTest --stacktrace
+        run: |
+          set -euo pipefail
+          test_dir="$RUNNER_TEMP/gold-quality-test"
+          mkdir -p "$test_dir/classes"
+          maven=https://repo.maven.apache.org/maven2
+          curl --retry 3 -fsSL "$maven/junit/junit/4.13.2/junit-4.13.2.jar" -o "$test_dir/junit.jar"
+          curl --retry 3 -fsSL "$maven/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar" -o "$test_dir/hamcrest.jar"
+          (cd "$test_dir"; printf "%s\n" \
+            "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3  junit.jar" \
+            "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9  hamcrest.jar" | sha256sum -c -)
+          deps="$test_dir/junit.jar:$test_dir/hamcrest.jar"
+          javac -cp "$deps" -d "$test_dir/classes" \
+            app/src/main/java/org/schabi/newpipe/player/GoldNetworkQuality.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldNetworkQualityTest.java
+          java -cp "$test_dir/classes:$deps" org.junit.runner.JUnitCore \
+            org.schabi.newpipe.player.GoldNetworkQualityTest
       - name: Build signed Gold release APK
         run: ./gradlew :app:assembleRelease -DpackageSuffix=.gold --stacktrace
       - name: Verify signed release APK
