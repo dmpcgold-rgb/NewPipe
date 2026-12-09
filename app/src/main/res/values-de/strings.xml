@@ -888,6 +888,8 @@
     <string name="gold_batch_audio_format_webm">WebM-Audio (.webm)</string>
     <string name="gold_batch_audio_format_note">YouTube bietet normalerweise M4A oder Opus, aber kein MP3. Eine MP3-Umwandlung ist noch nicht integriert. Nicht verfügbare Formate erscheinen in der Fehlerliste.</string>
     <string name="gold_batch_format_not_offered">%1$s von Videoquelle nicht angeboten (Umwandlung erforderlich)</string>
+    <string name="gold_auto_network_quality_title">Videoqualität beim Netzwechsel anpassen</string>
+    <string name="gold_auto_network_quality_summary">Das laufende Video übernimmt das Mobilfunklimit und wechselt im WLAN zurück zur gewählten Qualität. Die Abspielposition bleibt erhalten.</string>
     <string name="gold_mobile_data_saver_title">Bei Mobilfunk Videoqualität reduzieren</string>
     <string name="gold_mobile_data_saver_summary">Bei getakteten Verbindungen starten neue Videos mit 360p. Höhere Qualität bleibt manuell wählbar.</string>
     <string name="gold_low_battery_audio_title">Bei niedrigem Akku nur Ton abspielen</string>

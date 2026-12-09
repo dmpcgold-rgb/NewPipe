@@ -969,6 +969,8 @@
     <string name="gold_batch_audio_format_webm">WebM audio (.webm)</string>
     <string name="gold_batch_audio_format_note">YouTube normally offers M4A or Opus, not MP3. If a selected format is unavailable, the best available format is downloaded with its real extension. MP3 conversion is not included.</string>
     <string name="gold_batch_format_not_offered">%1$s not offered by video source (conversion required)</string>
+    <string name="gold_auto_network_quality_title">Adjust playback quality when switching networks</string>
+    <string name="gold_auto_network_quality_summary">Apply the mobile limit to the current video and restore Wi-Fi quality when switching back. Playback resumes at the same position.</string>
     <string name="gold_mobile_data_saver_title">Reduce video quality on mobile data</string>
     <string name="gold_mobile_data_saver_summary">On metered connections, new videos start at 360p. You can still select higher quality manually.</string>
     <string name="gold_low_battery_audio_title">Play audio only when battery is low</string>

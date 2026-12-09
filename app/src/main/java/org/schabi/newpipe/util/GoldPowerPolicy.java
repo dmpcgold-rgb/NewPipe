@@ -5,6 +5,7 @@ package org.schabi.newpipe.util;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.BatteryManager;
 import android.os.PowerManager;
@@ -14,10 +15,11 @@ import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.GoldNetworkQuality.Transport;
 
 /**
  * Lightweight battery and network policy. No polling, wake locks or background jobs.
- * Settings affect new streams; an active high-quality stream is never silently changed.
+ * Transport classification is also used for active video quality switching.
  */
 public final class GoldPowerPolicy {
     private GoldPowerPolicy() { }
@@ -63,6 +65,29 @@ public final class GoldPowerPolicy {
                 && PreferenceManager.getDefaultSharedPreferences(context).getBoolean(
                         context.getString(R.string.gold_wifi_max_quality_key), false)
                 && isOnWifi(context);
+    }
+
+    public static Transport getQualityTransport(@NonNull final Context context) {
+        final ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        final Network active = manager == null ? null : manager.getActiveNetwork();
+        final NetworkCapabilities capabilities =
+                active == null ? null : manager.getNetworkCapabilities(active);
+        if (capabilities == null
+                || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            return Transport.OTHER;
+        }
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            return Transport.WIFI;
+        }
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+            return Transport.CELLULAR;
+        }
+        return Transport.OTHER;
+    }
+
+    public static boolean isOnCellular(@NonNull final Context context) {
+        return getQualityTransport(context) == Transport.CELLULAR;
     }
 
     public static boolean isMetered(@NonNull final Context context) {
