@@ -998,4 +998,7 @@
     <string name="gold_soundcloud_audio_only">SoundCloud liefert nur Ton. Wähle Audio statt Video.</string>
     <string name="gold_soundcloud_lookup_failed">SoundCloud-Audio konnte nicht geprüft werden.</string>
     <string name="gold_batch_failed_reason">%1$d Downloads fehlgeschlagen: %2$s</string>
+    <string name="gold_caption_german">Deutsch (lokal übersetzt)</string>
+    <string name="gold_caption_model_loading">Deutsche Übersetzung wird vorbereitet. Der erste Download braucht WLAN.</string>
+    <string name="gold_caption_model_failed">Deutsche Übersetzung konnte nicht gestartet werden. Englische Untertitel bleiben verfügbar.</string>
 </resources>

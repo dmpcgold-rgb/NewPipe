@@ -237,6 +237,7 @@ dependencies {
     implementation(libs.newpipe.nanojson)
     implementation(libs.newpipe.extractor)
     implementation(libs.newpipe.filepicker)
+    implementation("com.google.mlkit:translate:17.0.3")
 
     // Checkstyle
     checkstyle(libs.puppycrawl.checkstyle)

@@ -1082,4 +1082,7 @@
     <string name="gold_soundcloud_no_compatible_audio">SoundCloud has no compatible audio file for this track. Stream-only tracks cannot be saved here.</string>
     <string name="gold_soundcloud_audio_only">SoundCloud provides audio only. Select Audio instead of Video.</string>
     <string name="gold_soundcloud_lookup_failed">Could not check the SoundCloud audio availability.</string>
+    <string name="gold_caption_german">German (translated on device)</string>
+    <string name="gold_caption_model_loading">Preparing German translation. The first download needs Wi-Fi.</string>
+    <string name="gold_caption_model_failed">German translation could not start. English captions remain available.</string>
 </resources>
