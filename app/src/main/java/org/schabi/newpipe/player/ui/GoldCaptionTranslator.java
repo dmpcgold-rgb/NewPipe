@@ -162,7 +162,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
                         cache.remove(cache.keySet().iterator().next());
                     }
                     cache.put(sourceTexts.get(i), text);
-                    output.add(cue.buildUpon().setText(text).build());
+                    output.add(GoldCaptionDisplay.translatedCue(text));
                 } else {
                     output.add(cue);
                 }

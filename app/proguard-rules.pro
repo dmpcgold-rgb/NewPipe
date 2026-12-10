@@ -77,3 +77,9 @@
     public com.google.android.exoplayer2.text.Cue$Builder setText(java.lang.CharSequence);
     public com.google.android.exoplayer2.text.Cue build();
 }
+
+# Exercise the exact caption presentation the signed player uses.
+-keep class org.schabi.newpipe.player.ui.GoldCaptionDisplay {
+    static void apply(...);
+    static com.google.android.exoplayer2.text.Cue translatedCue(java.lang.String);
+}

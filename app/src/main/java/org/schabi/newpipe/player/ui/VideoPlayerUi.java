@@ -142,6 +142,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private PopupMenu captionPopupMenu;
     @Nullable
     private GoldCaptionTranslator goldCaptionTranslator;
+    private boolean goldCaptionStyleActive;
     @Nullable
     private String goldEnglishCaption;
     @Nullable
@@ -448,288 +449,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         animateRotation(binding.moreOptionsButton, DEFAULT_CONTROLS_DURATION, 0);
     }
 
-    protected abstract void setupElementsSize(Resources resources);
-
-    protected void setupElementsSize(final int buttonsMinWidth,
-                                     final int playerTopPad,
-                                     final int controlsPad,
-                                     final int buttonsPad) {
-        binding.topControls.setPaddingRelative(controlsPad, playerTopPad, controlsPad, 0);
-        binding.bottomControls.setPaddingRelative(controlsPad, 0, controlsPad, 0);
-        binding.qualityTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.audioTrackTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.playbackSpeed.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.playbackSpeed.setMinimumWidth(buttonsMinWidth);
-        binding.captionTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-    }
-    //endregion
-
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Broadcast receiver
-    //////////////////////////////////////////////////////////////////////////*/
-    //region Broadcast receiver
-
-    @Override
-    public void onBroadcastReceived(final Intent intent) {
-        super.onBroadcastReceived(intent);
-        if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
-            // When the orientation changes, the screen height might be smaller. If the end screen
-            // thumbnail is not re-scaled, it can be larger than the current screen height and thus
-            // enlarging the whole player. This causes the seekbar to be out of the visible area.
-            updateEndScreenThumbnail(player.getThumbnail());
-        }
-    }
-    //endregion
-
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Thumbnail
-    //////////////////////////////////////////////////////////////////////////*/
-    //region Thumbnail
-
-    /**
-     * Scale the player audio / end screen thumbnail down if necessary.
-     * <p>
-     * This is necessary when the thumbnail's height is larger than the device's height
-     * and thus is enlarging the player's height
-     * causing the bottom playback controls to be out of the visible screen.
-     * </p>
-     */
-    @Override
-    public void onThumbnailLoaded(@Nullable final Bitmap bitmap) {
-        super.onThumbnailLoaded(bitmap);
-        updateEndScreenThumbnail(bitmap);
-    }
-
-    private void updateEndScreenThumbnail(@Nullable final Bitmap thumbnail) {
-        if (thumbnail == null) {
-            // remove end screen thumbnail
-            binding.endScreen.setImageDrawable(null);
-            return;
-        }
-
-        final float endScreenHeight = calculateMaxEndScreenThumbnailHeight(thumbnail);
-        final Bitmap endScreenBitmap = BitmapCompat.createScaledBitmap(
-                thumbnail,
-                (int) (thumbnail.getWidth() / (thumbnail.getHeight() / endScreenHeight)),
-                (int) endScreenHeight,
-                null,
-                true);
-
-        if (DEBUG) {
-            Log.d(TAG, "Thumbnail - onThumbnailLoaded() called with: "
-                    + "currentThumbnail = [" + thumbnail + "], "
-                    + thumbnail.getWidth() + "x" + thumbnail.getHeight()
-                    + ", scaled end screen height = " + endScreenHeight
-                    + ", scaled end screen width = " + endScreenBitmap.getWidth());
-        }
-
-        binding.endScreen.setImageBitmap(endScreenBitmap);
-    }
-
-    protected abstract float calculateMaxEndScreenThumbnailHeight(@NonNull Bitmap bitmap);
-    //endregion
-
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Progress loop and updates
-    //////////////////////////////////////////////////////////////////////////*/
-    //region Progress loop and updates
-
-    @Override
-    public void onUpdateProgress(final int currentProgress,
-                                 final int duration,
-                                 final int bufferPercent) {
-
-        if (duration != binding.playbackSeekBar.getMax()) {
-            setVideoDurationToControls(duration);
-        }
-        if (player.getCurrentState() != STATE_PAUSED) {
-            updatePlayBackElementsCurrentDuration(currentProgress);
-        }
-        if (player.isLoading() || bufferPercent > 90) {
-            binding.playbackSeekBar.setSecondaryProgress(
-                    (int) (binding.playbackSeekBar.getMax() * ((float) bufferPercent / 100)));
-        }
-        if (DEBUG && bufferPercent % 20 == 0) { //Limit log
-            Log.d(TAG, "notifyProgressUpdateToListeners() called with: "
-                    + "isVisible = " + isControlsVisible() + ", "
-                    + "currentProgress = [" + currentProgress + "], "
-                    + "duration = [" + duration + "], bufferPercent = [" + bufferPercent + "]");
-        }
-        binding.playbackLiveSync.setClickable(!player.isLiveEdge());
-    }
-
-    /**
-     * Sets the current duration into the corresponding elements.
-     *
-     * @param currentProgress the current progress, in milliseconds
-     */
-    private void updatePlayBackElementsCurrentDuration(final int currentProgress) {
-        // Don't set seekbar progress while user is seeking
-        if (player.getCurrentState() != STATE_PAUSED_SEEK) {
-            binding.playbackSeekBar.setProgress(currentProgress);
-        }
-        binding.playbackCurrentTime.setText(getTimeString(currentProgress));
-    }
-
-    /**
-     * Sets the video duration time into all control components (e.g. seekbar).
-     *
-     * @param duration the video duration, in milliseconds
-     */
-    private void setVideoDurationToControls(final int duration) {
-        binding.playbackEndTime.setText(getTimeString(duration));
-
-        binding.playbackSeekBar.setMax(duration);
-        // This is important for Android TVs otherwise it would apply the default from
-        // setMax/Min methods which is (max - min) / 20
-        binding.playbackSeekBar.setKeyProgressIncrement(
-                PlayerHelper.retrieveSeekDurationFromPreferences(player));
-    }
-
-    @Override // seekbar listener
-    public void onProgressChanged(final SeekBar seekBar, final int progress,
-                                  final boolean fromUser) {
-        // Currently we don't need method execution when fromUser is false
-        if (!fromUser) {
-            return;
-        }
-        if (DEBUG) {
-            Log.d(TAG, "onProgressChanged() called with: "
-                    + "seekBar = [" + seekBar + "], progress = [" + progress + "]");
-        }
-
-        binding.currentDisplaySeek.setText(getTimeString(progress));
-
-        // Seekbar Preview Thumbnail
-        SeekbarPreviewThumbnailHelper
-                .tryResizeAndSetSeekbarPreviewThumbnail(
-                        player.getContext(),
-                        seekbarPreviewThumbnailHolder.getBitmapAt(progress).orElse(null),
-                        binding.currentSeekbarPreviewThumbnail,
-                        binding.subtitleView::getWidth);
-
-        // Chapter title tooltip + haptic feedback at chapter boundaries
-        if (!currentChapters.isEmpty()) {
-            final StreamSegment chapter = getChapterAtMs(progress);
-            if (chapter != null && chapter.getTitle() != null) {
-                binding.currentChapterTitle.setText(chapter.getTitle());
-            }
-            if (chapter != lastChapterForHaptic) {
-                lastChapterForHaptic = chapter;
-                seekBar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            }
-        }
-
-        adjustSeekbarPreviewContainer();
-    }
-
-
-    private void adjustSeekbarPreviewContainer() {
-        try {
-            // Should only be required when an error occurred before
-            // and the layout was positioned in the center
-            binding.bottomSeekbarPreviewLayout.setGravity(Gravity.NO_GRAVITY);
-
-            // Calculate the current left position of seekbar progress in px
-            // More info: https://stackoverflow.com/q/20493577
-            final int currentSeekbarLeft =
-                    binding.playbackSeekBar.getLeft()
-                            + binding.playbackSeekBar.getPaddingLeft()
-                            + binding.playbackSeekBar.getThumb().getBounds().left;
-
-            // Calculate the (unchecked) left position of the container
-            final int uncheckedContainerLeft =
-                    currentSeekbarLeft - (binding.seekbarPreviewContainer.getWidth() / 2);
-
-            // Fix the position so it's within the boundaries
-            final int checkedContainerLeft = MathUtils.clamp(uncheckedContainerLeft,
-                    0, binding.playbackWindowRoot.getWidth()
-                            - binding.seekbarPreviewContainer.getWidth());
-
-            // See also: https://stackoverflow.com/a/23249734
-            final LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(
-                            binding.seekbarPreviewContainer.getLayoutParams());
-            params.setMarginStart(checkedContainerLeft);
-            binding.seekbarPreviewContainer.setLayoutParams(params);
-        } catch (final Exception ex) {
-            Log.e(TAG, "Failed to adjust seekbarPreviewContainer", ex);
-            // Fallback - position in the middle
-            binding.bottomSeekbarPreviewLayout.setGravity(Gravity.CENTER);
-        }
-    }
-
-    @Override // seekbar listener
-    public void onStartTrackingTouch(final SeekBar seekBar) {
-        if (DEBUG) {
-            Log.d(TAG, "onStartTrackingTouch() called with: seekBar = [" + seekBar + "]");
-        }
-        if (player.getCurrentState() != STATE_PAUSED_SEEK) {
-            player.changeState(STATE_PAUSED_SEEK);
-        }
-
-        showControls(0);
-        animate(binding.currentDisplaySeek, true, DEFAULT_CONTROLS_DURATION,
-                AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentSeekbarPreviewThumbnail, true, DEFAULT_CONTROLS_DURATION,
-                AnimationType.SCALE_AND_ALPHA);
-        if (!currentChapters.isEmpty()) {
-            animate(binding.currentChapterTitle, true, DEFAULT_CONTROLS_DURATION,
-                    AnimationType.SCALE_AND_ALPHA);
-        }
-    }
-
-    @Override // seekbar listener
-    public void onStopTrackingTouch(final SeekBar seekBar) {
-        if (DEBUG) {
-            Log.d(TAG, "onStopTrackingTouch() called with: seekBar = [" + seekBar + "]");
-        }
-
-        player.seekTo(seekBar.getProgress());
-        if (player.getExoPlayer().getDuration() == seekBar.getProgress()) {
-            player.getExoPlayer().play();
-        }
-
-        binding.playbackCurrentTime.setText(getTimeString(seekBar.getProgress()));
-        animate(binding.currentDisplaySeek, false, 200, AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentSeekbarPreviewThumbnail, false, 200, AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentChapterTitle, false, 200, AnimationType.SCALE_AND_ALPHA);
-
-        if (player.getCurrentState() == STATE_PAUSED_SEEK) {
-            player.changeState(STATE_BUFFERING);
-        }
-        if (!player.isProgressLoopRunning()) {
-            player.startProgressLoop();
-        }
-
-        showControlsThenHide();
-    }
-
-    /**
-     * Returns the chapter active at the given playback position, or {@code null} if
-     * {@code currentChapters} is empty.
-     *
-     * @param positionMs playback position in milliseconds
-     * @return the {@link StreamSegment} whose window contains {@code positionMs}
-     */
-    @Nullable
-    private StreamSegment getChapterAtMs(final long positionMs) {
-        StreamSegment result = null;
-        for (final StreamSegment seg : currentChapters) {
-            if (seg.getStartTimeSeconds() * 1000L > positionMs) {
-                break;
-            }
-            result = seg;
-        }
-        return result;
-    }
-    //endregion
-
-
-    /*//////////////////////////////////////////////////////////////////////////
+    protected abstract void setupEl…3055 tokens truncated…///////////////////////////////////////////////////////////////////
     // Controls showing / hiding
     //////////////////////////////////////////////////////////////////////////*/
     //region Controls showing / hiding
@@ -1261,6 +981,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             goldCaptionTranslator = null;
             binding.subtitleView.setCues(Collections.emptyList());
         }
+        restoreStandardCaptionStyle();
         goldEnglishCaption = null;
         goldCaptionVideo = null;
         goldEnglishSelected = false;
@@ -1599,12 +1320,25 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     public void onCues(@NonNull final List<Cue> cues) {
         super.onCues(cues);
         if (goldCaptionTranslator != null && goldEnglishSelected) {
+            if (!goldCaptionStyleActive) {
+                GoldCaptionDisplay.apply(binding.subtitleView, PlayerHelper.getCaptionScale(context),
+                        this instanceof PopupPlayerUi);
+                goldCaptionStyleActive = true;
+            }
             goldCaptionTranslator.render(cues);
         } else {
             if (goldCaptionTranslator != null) {
                 goldCaptionTranslator.render(Collections.emptyList());
             }
+            restoreStandardCaptionStyle();
             binding.subtitleView.setCues(cues);
+        }
+    }
+
+    private void restoreStandardCaptionStyle() {
+        if (goldCaptionStyleActive) {
+            goldCaptionStyleActive = false;
+            setupSubtitleView();
         }
     }
 

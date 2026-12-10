@@ -2,8 +2,12 @@ package org.schabi.newpipe.player.ui;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
 
 import android.content.Context;
 import java.lang.reflect.Constructor;
@@ -33,8 +37,11 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         try {
             missingTranslatorDoesNotCrashAndPreservesEnglish();
             signedAppDownloadsModelAndTranslatesRealCue();
+            readableCaptionAtPortraitWidths();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
-                    + "PASS: German cue rendered after ML Kit download.\nOK (2 tests)\n");
+                    + "PASS: German cue rendered after ML Kit download.\n"
+                    + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
+                    + "OK (3 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -131,6 +138,68 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         });
         assertTrue("Missing backend did not report failure", failed.get());
         assertTrue("English cue was not preserved", "Good morning.".equals(rendered.get()));
+    }
+
+    private void readableCaptionAtPortraitWidths() {
+        runOnMainSync(() -> {
+            try {
+                final Class<?> display = targetClass(
+                        "org.schabi.newpipe.player.ui.GoldCaptionDisplay");
+                final Class<?> subtitle = targetClass(
+                        "com.google.android.exoplayer2.ui.SubtitleView");
+                final Method apply = display.getDeclaredMethod(
+                        "apply", subtitle, float.class, boolean.class);
+                final Method format = display.getDeclaredMethod("translatedCue", String.class);
+                apply.setAccessible(true);
+                format.setAccessible(true);
+                final String text = "Die Beziehung der beiden steht im Mittelpunkt der Serie.";
+                final Object cue = format.invoke(null, text);
+                final List<?> cues = Collections.singletonList(cue);
+                assertTrue("Long caption text was changed", text.equals(textOf(cues)));
+                final float density = getTargetContext().getResources().getDisplayMetrics().density;
+                for (final int dp : new int[] {360, 412}) {
+                    final View view = (View) subtitle.getConstructor(Context.class)
+                            .newInstance(getTargetContext());
+                    apply.invoke(null, view, 1f, false);
+                    invoke(view, "setCues", cues);
+                    final int width = Math.round(dp * density);
+                    final int height = Math.round(200 * density);
+                    view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                    view.layout(0, 0, width, height);
+                    final Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(Color.MAGENTA);
+                    view.draw(new Canvas(bitmap));
+                    int lightRows = 0;
+                    int darkPixels = 0;
+                    boolean onLightRow = false;
+                    for (int y = height / 2; y < height; y++) {
+                        int white = 0;
+                        for (int x = 0; x < width; x++) {
+                            final int pixel = bitmap.getPixel(x, y);
+                            if (Color.red(pixel) > 225 && Color.green(pixel) > 225
+                                    && Color.blue(pixel) > 225) {
+                                white++;
+                                assertTrue("Caption overflows its side margin",
+                                        x > width / 40 && x < width - width / 40);
+                            } else if (Color.red(pixel) < 38 && Color.green(pixel) < 38
+                                    && Color.blue(pixel) < 38) {
+                                darkPixels++;
+                            }
+                        }
+                        if (white > 2 && !onLightRow) {
+                            lightRows++;
+                        }
+                        onLightRow = white > 2;
+                    }
+                    bitmap.recycle();
+                    assertTrue("Expected a visible, wrapped caption at " + dp, lightRows >= 2);
+                    assertTrue("Expected a dark background at " + dp, darkPixels > 500);
+                }
+            } catch (final ReflectiveOperationException failure) {
+                throw new IllegalStateException("Testing the real translated subtitle view", failure);
+            }
+        });
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {
