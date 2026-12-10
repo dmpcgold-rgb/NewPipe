@@ -16,7 +16,8 @@ cat > "$work/AndroidManifest.xml" <<'XML'
         android:targetPackage="org.schabi.newpipe.gold" />
 </manifest>
 XML
-javac -source 8 -target 8 -bootclasspath "$SDK" -d "$work/classes" \
+# Keep Java 8 standard classes from the JDK; android.jar is only the framework API.
+javac --release 8 -classpath "$SDK" -d "$work/classes" \
   app/src/goldRuntimeTest/java/org/schabi/newpipe/player/ui/GoldCaptionRuntimeTest.java
 jar cf "$work/test-classes.jar" -C "$work/classes" .
 "$TOOLS/d8" --min-api 26 --release --lib "$SDK" --output "$work/dex" "$work/test-classes.jar"
