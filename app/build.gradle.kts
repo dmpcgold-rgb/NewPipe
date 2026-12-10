@@ -31,6 +31,8 @@ kotlin {
     jvmToolchain(21)
 }
 
+val goldRuntimeTest = providers.gradleProperty("goldRuntimeTest").isPresent
+
 configure<ApplicationExtension> {
     compileSdk {
         version = release(NEWPIPE_VERSION_SDK_COMPILE_MAJOR) {
@@ -38,7 +40,7 @@ configure<ApplicationExtension> {
         }
     }
     namespace = NEWPIPE_APPLICATION_ID_OLD
-    if (providers.gradleProperty("goldRuntimeTest").isPresent) {
+    if (goldRuntimeTest) {
         testBuildType = "release"
     }
 
@@ -130,7 +132,12 @@ configure<ApplicationExtension> {
 
     sourceSets {
         getByName("androidTest") {
-            assets.directories += "$projectDir/schemas"
+            if (goldRuntimeTest) {
+                // Only the caption smoke test belongs in the minified release test APK.
+                setRoot("src/goldRuntimeTest")
+            } else {
+                assets.directories += "$projectDir/schemas"
+            }
         }
     }
 
@@ -342,10 +349,12 @@ dependencies {
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
-    androidTestImplementation(libs.androidx.room.testing)
-    androidTestImplementation(libs.assertj.core)
-    androidTestImplementation(libs.androidx.sqlite.bundled)
-    androidTestImplementation(libs.jetbrains.coroutines.test)
+    if (!goldRuntimeTest) {
+        androidTestImplementation(libs.androidx.room.testing)
+        androidTestImplementation(libs.assertj.core)
+        androidTestImplementation(libs.androidx.sqlite.bundled)
+        androidTestImplementation(libs.jetbrains.coroutines.test)
+    }
 }
 
 aboutLibraries {
