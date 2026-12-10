@@ -75,13 +75,16 @@ jobs:
             "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9  hamcrest.jar" | sha256sum -c -)
           deps="$test_dir/junit.jar:$test_dir/hamcrest.jar"
           javac -cp "$deps" -d "$test_dir/classes" \
+            app/src/main/java/org/schabi/newpipe/player/GoldCaptionLanguage.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldCaptionLanguageTest.java \
             app/src/main/java/org/schabi/newpipe/player/GoldCaptionSequence.java \
             app/src/test/java/org/schabi/newpipe/player/GoldCaptionSequenceTest.java \
             app/src/main/java/org/schabi/newpipe/player/GoldNetworkQuality.java \
             app/src/test/java/org/schabi/newpipe/player/GoldNetworkQualityTest.java
           java -cp "$test_dir/classes:$deps" org.junit.runner.JUnitCore \
             org.schabi.newpipe.player.GoldNetworkQualityTest \
-            org.schabi.newpipe.player.GoldCaptionSequenceTest
+            org.schabi.newpipe.player.GoldCaptionSequenceTest \
+            org.schabi.newpipe.player.GoldCaptionLanguageTest
       - name: Build signed Gold release APK
         run: ./gradlew :app:assembleRelease -DpackageSuffix=.gold --stacktrace
       - name: Verify signed release APK
