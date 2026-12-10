@@ -17,6 +17,7 @@ import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.stream.VideoStream;
+import org.schabi.newpipe.player.GoldNetworkQuality;
 import org.schabi.newpipe.player.helper.PlayerDataSource;
 import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
@@ -26,6 +27,7 @@ import org.schabi.newpipe.util.ListHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.google.android.exoplayer2.C.TIME_UNSET;
 import static org.schabi.newpipe.util.ListHelper.getFilteredAudioStreams;
@@ -45,6 +47,8 @@ public class VideoPlaybackResolver implements PlaybackResolver {
 
     @Nullable
     private String playbackQuality;
+    @Nullable
+    private String networkResolutionLimit;
     @Nullable
     private String audioTrack;
 
@@ -80,8 +84,11 @@ public class VideoPlaybackResolver implements PlaybackResolver {
         final List<AudioStream> audioStreamsList =
                 getFilteredAudioStreams(context, info.getAudioStreams());
 
+        final int capped = getNetworkResolutionIndex(videoStreamsList, networkResolutionLimit);
         final int videoIndex;
-        if (videoStreamsList.isEmpty()) {
+        if (capped >= 0) {
+            videoIndex = capped;
+        } else if (videoStreamsList.isEmpty()) {
             videoIndex = -1;
         } else if (playbackQuality == null) {
             videoIndex = qualityResolver.getDefaultResolutionIndex(videoStreamsList);
@@ -185,6 +192,27 @@ public class VideoPlaybackResolver implements PlaybackResolver {
 
     public void setPlaybackQuality(@Nullable final String playbackQuality) {
         this.playbackQuality = playbackQuality;
+    }
+
+    /** Keep the manual setting separate from the temporary network cap. */
+    public void setNetworkResolutionLimit(@Nullable final String quality) {
+        networkResolutionLimit = quality;
+    }
+
+    public int getNetworkResolutionIndex(final List<VideoStream> streams,
+                                         @Nullable final String limit) {
+        return getNetworkResolutionIndex(streams, limit, playbackQuality);
+    }
+
+    public static int getNetworkResolutionIndex(final List<VideoStream> streams,
+                                                @Nullable final String limit,
+                                                @Nullable final String requested) {
+        if (limit == null) {
+            return -1;
+        }
+        return GoldNetworkQuality.cappedIndex(
+                streams.stream().map(VideoStream::getResolution).collect(Collectors.toList()),
+                limit, requested);
     }
 
     @Nullable

@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.GoldNetworkQuality;
 import org.schabi.newpipe.player.GoldNetworkQuality.Transport;
 
 /**
@@ -42,16 +43,7 @@ public final class GoldPowerPolicy {
      * @return true when Wi-Fi is the active transport with Internet capability
      */
     public static boolean isOnWifi(@NonNull final Context context) {
-        final ConnectivityManager network =
-                ContextCompat.getSystemService(context, ConnectivityManager.class);
-        if (network == null || network.getActiveNetwork() == null) {
-            return false;
-        }
-        final NetworkCapabilities capabilities =
-                network.getNetworkCapabilities(network.getActiveNetwork());
-        return capabilities != null
-                && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        return getQualityTransport(context) == Transport.WIFI;
     }
 
     /**
@@ -72,18 +64,14 @@ public final class GoldPowerPolicy {
         final Network active = manager == null ? null : manager.getActiveNetwork();
         final NetworkCapabilities capabilities =
                 active == null ? null : manager.getNetworkCapabilities(active);
-        if (capabilities == null
-                || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+        if (capabilities == null) {
             return Transport.OTHER;
         }
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            return Transport.WIFI;
-        }
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-            return Transport.CELLULAR;
-        }
-        return Transport.OTHER;
+        return GoldNetworkQuality.classify(
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR));
     }
 
     public static boolean isOnCellular(@NonNull final Context context) {

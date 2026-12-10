@@ -13,28 +13,93 @@ import static org.schabi.newpipe.player.GoldNetworkQuality.Transport.WIFI;
 
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.List;
+
 public class GoldNetworkQualityTest {
     @Test
     public void switchesOnceInEachDirectionAfterInitialConnection() {
         final GoldNetworkQuality quality = new GoldNetworkQuality();
-        assertFalse(quality.changedTo(WIFI));
-        assertFalse(quality.changedTo(WIFI));
-        assertTrue(quality.changedTo(CELLULAR));
-        assertFalse(quality.changedTo(CELLULAR));
-        assertTrue(quality.changedTo(WIFI));
+        quality.observe(WIFI);
+        assertFalse(quality.hasPending());
+        quality.observe(CELLULAR);
+        assertTrue(quality.needsApply(CELLULAR));
+        quality.observe(CELLULAR);
+        assertTrue(quality.needsApply(CELLULAR));
+        quality.complete(CELLULAR);
+        assertFalse(quality.hasPending());
+        quality.observe(WIFI);
+        assertTrue(quality.needsApply(WIFI));
+        quality.complete(WIFI);
+        assertFalse(quality.hasPending());
+    }
+
+    @Test
+    public void delayedVideoMetadataDoesNotConsumeTheHandoff() {
+        final GoldNetworkQuality quality = new GoldNetworkQuality();
+        quality.observe(WIFI);
+        quality.observe(CELLULAR);
+        assertTrue(quality.needsApply(CELLULAR));
+        // No complete() until the same video and a matching queue index are available.
+        quality.observe(OTHER);
+        assertFalse(quality.needsApply(OTHER));
+        quality.observe(CELLULAR);
+        assertTrue(quality.needsApply(CELLULAR));
+        quality.complete(WIFI);
+        assertTrue(quality.needsApply(CELLULAR));
+        quality.complete(CELLULAR);
+        assertFalse(quality.hasPending());
+    }
+
+    @Test
+    public void newerNetworkWinsBeforeThePlayerIsReady() {
+        final GoldNetworkQuality quality = new GoldNetworkQuality();
+        quality.observe(WIFI);
+        quality.observe(CELLULAR);
+        quality.observe(WIFI);
+        assertFalse(quality.needsApply(CELLULAR));
+        assertTrue(quality.needsApply(WIFI));
+        quality.complete(CELLULAR);
+        assertTrue(quality.needsApply(WIFI));
+        quality.reset();
+        quality.observe(CELLULAR);
+        assertFalse(quality.hasPending());
+        quality.observe(WIFI);
+        assertTrue(quality.needsApply(WIFI));
     }
 
     @Test
     public void transientDisconnectDoesNotCauseReloadOrForgetPreviousTransport() {
         final GoldNetworkQuality quality = new GoldNetworkQuality();
-        assertFalse(quality.changedTo(OTHER));
-        assertFalse(quality.changedTo(WIFI));
-        assertFalse(quality.changedTo(OTHER));
-        assertFalse(quality.changedTo(WIFI));
-        assertFalse(quality.changedTo(OTHER));
-        assertTrue(quality.changedTo(CELLULAR));
-        quality.reset();
-        assertFalse(quality.changedTo(WIFI));
+        quality.observe(OTHER);
+        quality.observe(WIFI);
+        quality.observe(OTHER);
+        quality.observe(WIFI);
+        assertFalse(quality.hasPending());
+        quality.observe(OTHER);
+        quality.observe(CELLULAR);
+        assertTrue(quality.needsApply(CELLULAR));
+    }
+
+    @Test
+    public void vpnCanReportOnePhysicalTransportButAmbiguousNetworksAreIgnored() {
+        assertEquals(WIFI, GoldNetworkQuality.classify(true, true, true, false));
+        assertEquals(CELLULAR, GoldNetworkQuality.classify(true, true, false, true));
+        assertEquals(OTHER, GoldNetworkQuality.classify(true, true, true, true));
+        assertEquals(OTHER, GoldNetworkQuality.classify(true, true, false, false));
+        assertEquals(OTHER, GoldNetworkQuality.classify(true, false, true, false));
+        assertEquals(OTHER, GoldNetworkQuality.classify(false, true, false, true));
+    }
+
+    @Test
+    public void strictMobileCapFallsBackDownAndKeepsLowerManualQuality() {
+        final List<String> streams =
+                Arrays.asList("1080p", "720p60", "unknown", "360p", "240p", "480p60");
+        assertEquals(5, GoldNetworkQuality.cappedIndex(streams, "480p", null));
+        assertEquals(3, GoldNetworkQuality.cappedIndex(streams, "480p", "360p"));
+        assertEquals(3, GoldNetworkQuality.cappedIndex(streams, "360p", "1080p"));
+        assertEquals(-1, GoldNetworkQuality.cappedIndex(streams, "144p", null));
+        assertEquals(-1, GoldNetworkQuality.cappedIndex(streams, null, null));
     }
 
     @Test

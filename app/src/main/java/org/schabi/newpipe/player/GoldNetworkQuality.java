@@ -3,29 +3,79 @@
  */
 package org.schabi.newpipe.player;
 
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Transition and quality rules for the ongoing video, independent of Android callbacks. */
 public final class GoldNetworkQuality {
     private static final Pattern RESOLUTION = Pattern.compile("^([0-9]{2,5})p[0-9]*$");
-    private Transport previous = Transport.OTHER;
+    private Transport observed = Transport.OTHER;
+    private Transport pending = Transport.OTHER;
 
     public enum Transport {
         OTHER, WIFI, CELLULAR
     }
 
-    boolean changedTo(final Transport transport) {
-        if (transport == Transport.OTHER || transport == previous) {
-            return false;
+    void observe(final Transport transport) {
+        if (transport == Transport.OTHER || transport == observed) {
+            return;
         }
-        final boolean changed = previous != Transport.OTHER;
-        previous = transport;
-        return changed;
+        // Starting playback is not a transition. A real network change remains
+        // pending until the current video and queue item can actually use it.
+        if (observed != Transport.OTHER) {
+            pending = transport;
+        }
+        observed = transport;
+    }
+
+    boolean needsApply(final Transport transport) {
+        return transport != Transport.OTHER && transport == pending;
+    }
+
+    boolean hasPending() {
+        return pending != Transport.OTHER;
+    }
+
+    void complete(final Transport transport) {
+        if (needsApply(transport)) {
+            pending = Transport.OTHER;
+        }
     }
 
     void reset() {
-        previous = Transport.OTHER;
+        observed = Transport.OTHER;
+        pending = Transport.OTHER;
+    }
+
+    /** A VPN can report its physical transport as well. Ambiguity is not cellular. */
+    public static Transport classify(final boolean internet, final boolean validated,
+                                     final boolean wifi, final boolean cellular) {
+        if (!internet || !validated || wifi == cellular) {
+            return Transport.OTHER;
+        }
+        return wifi ? Transport.WIFI : Transport.CELLULAR;
+    }
+
+    /** Pick the highest known resolution at or below both requested caps. */
+    public static int cappedIndex(final List<String> resolutions, final String maximum,
+                                  final String requested) {
+        final int max = height(maximum);
+        if (max < 0) {
+            return -1;
+        }
+        final int manual = height(requested);
+        final int cap = manual < 0 ? max : Math.min(max, manual);
+        int selected = -1;
+        int selectedHeight = -1;
+        for (int i = 0; i < resolutions.size(); i++) {
+            final int h = height(resolutions.get(i));
+            if (h <= cap && h > selectedHeight) {
+                selected = i;
+                selectedHeight = h;
+            }
+        }
+        return selected;
     }
 
     static String mobileLimit(final String configured, final boolean saveMobileData) {

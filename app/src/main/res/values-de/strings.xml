@@ -889,7 +889,7 @@
     <string name="gold_batch_audio_format_note">YouTube bietet normalerweise M4A oder Opus, aber kein MP3. Eine MP3-Umwandlung ist noch nicht integriert. Nicht verfügbare Formate erscheinen in der Fehlerliste.</string>
     <string name="gold_batch_format_not_offered">%1$s von Videoquelle nicht angeboten (Umwandlung erforderlich)</string>
     <string name="gold_auto_network_quality_title">Videoqualität beim Netzwechsel anpassen</string>
-    <string name="gold_auto_network_quality_summary">Das laufende Video übernimmt das Mobilfunklimit und wechselt im WLAN zurück zur gewählten Qualität. Die Abspielposition bleibt erhalten.</string>
+    <string name="gold_auto_network_quality_summary">Beim Netzwechsel übernimmt auch das laufende Video das eingestellte Mobilfunklimit. Im WLAN gilt wieder deine gewählte Qualität. Die Abspielposition bleibt erhalten.</string>
     <string name="gold_mobile_data_saver_title">Bei Mobilfunk Videoqualität reduzieren</string>
     <string name="gold_mobile_data_saver_summary">Bei getakteten Verbindungen starten neue Videos mit 360p. Höhere Qualität bleibt manuell wählbar.</string>
     <string name="gold_low_battery_audio_title">Bei niedrigem Akku nur Ton abspielen</string>
@@ -900,7 +900,7 @@
     <string name="gold_remember_tab_summary">Beim nächsten Öffnen den zuletzt verwendeten Startreiter anzeigen.</string>
     <string name="gold_storage_low">Zu wenig freier Speicher (mindestens 128 MB freihalten).</string>
     <string name="gold_wifi_max_quality_title">Bei WLAN höchste Videoqualität</string>
-    <string name="gold_wifi_max_quality_summary">Auch im Energiesparmodus über WLAN automatisch die höchste abspielbare Auflösung verwenden, wenn verfügbar auch über 1080p. Bei mobilen Daten bleibt die Begrenzung. Gilt für neue Videos und automatische Video-Sammeldownloads; manuelle Qualitätswahl hat Vorrang.</string>
+    <string name="gold_wifi_max_quality_summary">Auch im Energiesparmodus über WLAN automatisch die höchste abspielbare Auflösung verwenden, wenn verfügbar auch über 1080p. Bei mobilen Daten bleibt die Begrenzung. Gilt für neue Videos und automatische Sammeldownloads. Mit Netzwechsel-Automatik auch fürs laufende Video; manuelle Qualitätswahl hat Vorrang.</string>
     <string name="gold_music_prefix_title">Text vor alle Musiktitel setzen (optional)</string>
     <string name="gold_music_prefix_hint">Beispiel: A - oder 2026 -</string>
     <string name="gold_music_prefix_summary">Der ursprüngliche Musiktitel bleibt unverändert. Buchstaben oder Zahlen werden nur vor die ausgewählten Dateinamen gesetzt; unzulässige Dateizeichen werden ersetzt.</string>

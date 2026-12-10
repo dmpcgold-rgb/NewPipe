@@ -366,7 +366,11 @@ public final class Player implements PlaybackListener, Listener {
                 }
                 final String mobileLimit = getGoldMobileQualityLimit();
                 if (mobileLimit != null && GoldPowerPolicy.isOnCellular(context)) {
-                    return getResolutionIndex(context, sortedVideos, mobileLimit);
+                    final int capped = VideoPlaybackResolver.getNetworkResolutionIndex(
+                            sortedVideos, mobileLimit, null);
+                    if (capped >= 0) {
+                        return capped;
+                    }
                 }
                 if (EnergySaver.isEnabled(context)) {
                     final String preferredResolution = videoPlayerSelected() ? "480p" : "360p";
@@ -412,6 +416,7 @@ public final class Player implements PlaybackListener, Listener {
         isAudioOnly = audioPlayerSelected();
 
         if (intent.hasExtra(PLAYBACK_QUALITY)) {
+            videoResolver.setNetworkResolutionLimit(null);
             videoResolver.setPlaybackQuality(intent.getStringExtra(PLAYBACK_QUALITY));
         }
 
@@ -1557,6 +1562,9 @@ public final class Player implements PlaybackListener, Listener {
                     Optional.ofNullable(currentMetadata)
                             .flatMap(MediaItemTag::getMaybeAudioTrack).orElse(null);
             currentMetadata = tag;
+            if (goldNetworkQuality.hasPending()) {
+                scheduleGoldQualityCheck(0L);
+            }
 
             if (!currentMetadata.getErrors().isEmpty()) {
                 // new errors might have been added even if previousInfo == tag.getMaybeStreamInfo()
@@ -1599,6 +1607,12 @@ public final class Player implements PlaybackListener, Listener {
                 }
             });
         });
+        if (goldNetworkQuality.hasPending() && events.containsAny(
+                com.google.android.exoplayer2.Player.EVENT_MEDIA_ITEM_TRANSITION,
+                com.google.android.exoplayer2.Player.EVENT_TIMELINE_CHANGED,
+                com.google.android.exoplayer2.Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+            scheduleGoldQualityCheck(0L);
+        }
     }
 
     @Override
@@ -1830,7 +1844,13 @@ public final class Player implements PlaybackListener, Listener {
         }
     }
 
+    private void scheduleGoldQualityCheck(final long delay) {
+        goldQualityHandler.removeCallbacks(goldQualityCheck);
+        goldQualityHandler.postDelayed(goldQualityCheck, delay);
+    }
+
     private void registerGoldNetworkCallback() {
+        goldNetworkQuality.observe(GoldPowerPolicy.getQualityTransport(context));
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             return;
         }
@@ -1840,20 +1860,32 @@ public final class Player implements PlaybackListener, Listener {
         }
         final ConnectivityManager.NetworkCallback callback =
                 new ConnectivityManager.NetworkCallback() {
+                    private void networkChanged(final boolean canRecover) {
+                        goldQualityHandler.post(() -> {
+                            if (goldNetworkCallback == this) {
+                                scheduleGoldQualityCheck(600L);
+                                if (canRecover && goldRecoveryPending) {
+                                    scheduleGoldRetry(1);
+                                }
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onAvailable(@NonNull final Network network) {
+                        networkChanged(false);
+                    }
+
+                    @Override
+                    public void onLost(@NonNull final Network network) {
+                        networkChanged(false);
+                    }
+
                     @Override
                     public void onCapabilitiesChanged(@NonNull final Network network,
                             @NonNull final NetworkCapabilities capabilities) {
-                        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                            goldRetryHandler.post(() -> {
-                                if (goldNetworkCallback == this) {
-                                    goldQualityHandler.removeCallbacks(goldQualityCheck);
-                                    goldQualityHandler.postDelayed(goldQualityCheck, 600L);
-                                    if (goldRecoveryPending) {
-                                        scheduleGoldRetry(1);
-                                    }
-                                }
-                            });
-                        }
+                        networkChanged(capabilities.hasCapability(
+                                NetworkCapabilities.NET_CAPABILITY_VALIDATED));
                     }
                 };
         try {
@@ -1876,23 +1908,33 @@ public final class Player implements PlaybackListener, Listener {
         goldNetworkCallback = null;
         goldQualityHandler.removeCallbacks(goldQualityCheck);
         goldNetworkQuality.reset();
+        videoResolver.setNetworkResolutionLimit(null);
     }
 
     @Nullable
     private String getGoldMobileQualityLimit() {
-        final String none = context.getString(R.string.limit_data_usage_none_key);
         final String configured = prefs.getString(
-                context.getString(R.string.limit_mobile_data_usage_key), none);
+                context.getString(R.string.limit_mobile_data_usage_key),
+                context.getString(R.string.limit_mobile_data_usage_value));
         return GoldNetworkQuality.mobileLimit(configured,
                 prefs.getBoolean(context.getString(R.string.gold_mobile_data_saver_key), false));
     }
 
     private void applyGoldNetworkQuality() {
         final GoldNetworkQuality.Transport transport = GoldPowerPolicy.getQualityTransport(context);
-        if (!goldNetworkQuality.changedTo(transport)
-                || !prefs.getBoolean(context.getString(R.string.gold_auto_network_quality_key), true)
-                || isAudioOnly || audioPlayerSelected() || exoPlayerIsNull()
-                || playQueue == null || playQueue.getItem() == null) {
+        goldNetworkQuality.observe(transport);
+        if (!goldNetworkQuality.needsApply(transport)) {
+            return;
+        }
+        if (!prefs.getBoolean(context.getString(R.string.gold_auto_network_quality_key), true)) {
+            videoResolver.setNetworkResolutionLimit(null);
+            goldNetworkQuality.complete(transport);
+            return;
+        }
+        if (isAudioOnly || audioPlayerSelected() || exoPlayerIsNull()
+                || playQueue == null || playQueue.getItem() == null
+                || playQueue.getIndex() != simpleExoPlayer.getCurrentMediaItemIndex()
+                || simpleExoPlayer.getCurrentTimeline().isEmpty()) {
             return;
         }
         Optional.ofNullable(currentMetadata)
@@ -1907,20 +1949,25 @@ public final class Player implements PlaybackListener, Listener {
                     }
                     final String current = streams.get(selected).getResolution();
                     final String limit = getGoldMobileQualityLimit();
-                    if (transport == GoldNetworkQuality.Transport.CELLULAR && limit == null) {
-                        return;
+                    final boolean mobile = transport == GoldNetworkQuality.Transport.CELLULAR;
+                    final String manual = videoResolver.getPlaybackQuality();
+                    final int target;
+                    if (mobile) {
+                        target = videoResolver.getNetworkResolutionIndex(streams, limit);
+                    } else if (manual != null) {
+                        target = getQualityResolver().getOverrideResolutionIndex(streams, manual);
+                    } else {
+                        target = getQualityResolver().getDefaultResolutionIndex(streams);
                     }
-                    final int target = getQualityResolver().getDefaultResolutionIndex(streams);
+                    videoResolver.setNetworkResolutionLimit(mobile ? limit : null);
+                    goldNetworkQuality.complete(transport);
                     if (target < 0 || target >= streams.size()
                             || !GoldNetworkQuality.shouldSwitch(transport, current,
                                 streams.get(target).getResolution(), limit)) {
                         return;
                     }
-                    if (goldRecoveryPending) {
-                        // The recovery reload already preserves this item's position.
-                        videoResolver.setPlaybackQuality(null);
-                    } else {
-                        setPlaybackQuality(null);
+                    if (!goldRecoveryPending) {
+                        reloadGoldQualityAtCurrentPosition();
                     }
                 });
     }
@@ -2738,9 +2785,15 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     public void setPlaybackQuality(@Nullable final String quality) {
+        videoResolver.setNetworkResolutionLimit(null);
+        videoResolver.setPlaybackQuality(quality);
+        goldNetworkQuality.complete(GoldPowerPolicy.getQualityTransport(context));
+        reloadGoldQualityAtCurrentPosition();
+    }
+
+    private void reloadGoldQualityAtCurrentPosition() {
         saveStreamProgressState();
         setRecovery();
-        videoResolver.setPlaybackQuality(quality);
         reloadPlayQueueManager();
     }
 
