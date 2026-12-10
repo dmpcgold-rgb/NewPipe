@@ -11,11 +11,15 @@ TEST="${test_apks[0]}"
 TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
 SIGNER="$TOOLS/apksigner"
 cert() {
-  "$SIGNER" verify --print-certs "$1" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }'
+  # apkSigner changed the label in newer build tools, but the fingerprint
+  # must still match our known certificate, after cryptographic verification.
+  "$SIGNER" verify --verbose --print-certs "$1" \
+    | awk '/^(Signer #1 certificate|V[23](\.1|\.2)? Signer: certificate) SHA-256 digest:/ { print tolower($NF) }' \
+    | sort -u
 }
 APP_CERT="$(cert "$APK")" || fail 'Release APK signature did not verify.'
 [[ "$APP_CERT" = 40e76c6d956071e8166494f6ba1dbc680b817b98538c72aab29f8b2d8cb69ae3 ]] \
-  || fail 'Unexpected release signer.'
+  || fail "Release signer mismatch: expected one known fingerprint, got ${APP_CERT:-no fingerprint}."
 TEST_CERT="$(cert "$TEST" 2>/dev/null)" || TEST_CERT=
 if [[ "$APP_CERT" != "$TEST_CERT" ]]; then
   echo 'Signing only the test APK with the existing Gold key for instrumentation.'
