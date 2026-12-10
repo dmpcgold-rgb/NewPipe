@@ -57,3 +57,15 @@
 
 # See https://github.com/TeamNewPipe/NewPipe/issues/13508
 -keep class org.ocpsoft.prettytime.i18n.Resources* { *; }
+
+
+# Component discovery and model registration are reflective in ML Kit.
+-keep class com.google.mlkit.common.internal.CommonComponentRegistrar { *; }
+-keep class com.google.mlkit.nl.translate.NaturalLanguageTranslateRegistrar { *; }
+# Exercise this exact implementation in the signed release instrumentation test.
+-keep class org.schabi.newpipe.player.ui.GoldCaptionTranslator {
+    <init>(...);
+    void prepare();
+    void render(...);
+    void close();
+}

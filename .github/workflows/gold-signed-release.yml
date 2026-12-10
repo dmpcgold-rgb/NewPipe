@@ -86,7 +86,20 @@ jobs:
             org.schabi.newpipe.player.GoldCaptionSequenceTest \
             org.schabi.newpipe.player.GoldCaptionLanguageTest
       - name: Build signed Gold release APK
-        run: ./gradlew :app:assembleRelease -DpackageSuffix=.gold --stacktrace
+        run: ./gradlew :app:assembleRelease :app:assembleReleaseAndroidTest
+          -DpackageSuffix=.gold -PgoldRuntimeTest=true --stacktrace
+      - name: Enable the Android emulator
+        run: sudo chmod a+rw /dev/kvm
+      - name: Verify the translator inside the signed release
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash .github/scripts/gold-caption-runtime.sh
       - name: Verify signed release APK
         run: |
           set -euo pipefail

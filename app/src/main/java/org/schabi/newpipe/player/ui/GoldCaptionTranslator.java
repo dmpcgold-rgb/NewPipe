@@ -1,10 +1,15 @@
 package org.schabi.newpipe.player.ui;
 
+import android.content.Context;
+import android.util.Log;
+
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.google.android.exoplayer2.text.Cue;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.common.MlKit;
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.nl.translate.TranslateLanguage;
 import com.google.mlkit.nl.translate.Translation;
@@ -18,48 +23,85 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Translates player cues on device. No caption text is sent to a translation endpoint. */
 final class GoldCaptionTranslator implements AutoCloseable {
+    private static final String TAG = "GoldCaptions";
+    private static boolean mlKitInitialized;
     private static final int MAX_TEXT_LENGTH = 1000;
     private static final int CACHE_SIZE = 96;
     private final GoldCaptionSequence sequence = new GoldCaptionSequence();
     private final Consumer<List<Cue>> show;
     private final Runnable readyCallback;
     private final Runnable errorCallback;
-    private final Translator translator = Translation.getClient(new TranslatorOptions.Builder()
-            .setSourceLanguage(TranslateLanguage.ENGLISH)
-            .setTargetLanguage(TranslateLanguage.GERMAN)
-            .build());
+    private final Supplier<Translator> translatorFactory;
+    @Nullable
+    private Translator translator;
     private final Map<String, String> cache = new LinkedHashMap<>();
     private boolean ready;
     private boolean closed;
     private boolean working;
     private List<Cue> latest = Collections.emptyList();
 
-    GoldCaptionTranslator(@NonNull final Consumer<List<Cue>> show,
+    private static synchronized Translator openTranslator(@NonNull final Context context) {
+        if (!mlKitInitialized) {
+            MlKit.initialize(context.getApplicationContext());
+            mlKitInitialized = true;
+        }
+        return Translation.getClient(new TranslatorOptions.Builder()
+                .setSourceLanguage(TranslateLanguage.ENGLISH)
+                .setTargetLanguage(TranslateLanguage.GERMAN)
+                .build());
+    }
+
+    GoldCaptionTranslator(@NonNull final Context context,
+                          @NonNull final Consumer<List<Cue>> show,
                           @NonNull final Runnable readyCallback,
                           @NonNull final Runnable errorCallback) {
+        this(() -> openTranslator(context), show, readyCallback, errorCallback);
+    }
+
+    GoldCaptionTranslator(@NonNull final Supplier<Translator> translatorFactory,
+                          @NonNull final Consumer<List<Cue>> show,
+                          @NonNull final Runnable readyCallback,
+                          @NonNull final Runnable errorCallback) {
+        this.translatorFactory = translatorFactory;
         this.show = show;
         this.readyCallback = readyCallback;
         this.errorCallback = errorCallback;
     }
 
     void prepare() {
-        translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
-                .addOnSuccessListener(ignored -> {
-                    if (!closed) {
-                        ready = true;
-                        readyCallback.run();
-                        translateLatest();
-                    }
-                })
-                .addOnFailureListener(ignored -> {
-                    if (!closed) {
-                        errorCallback.run();
-                    }
-                });
+        if (closed || translator != null) {
+            return;
+        }
+        try {
+            translator = Objects.requireNonNull(translatorFactory.get(), "No ML Kit translator");
+            final Task<Void> download = Objects.requireNonNull(translator.downloadModelIfNeeded(
+                    new DownloadConditions.Builder().requireWifi().build()), "No model task");
+            download.addOnSuccessListener(ignored -> {
+                if (!closed) {
+                    ready = true;
+                    readyCallback.run();
+                    translateLatest();
+                }
+            }).addOnFailureListener(this::fail);
+        } catch (final RuntimeException | LinkageError failure) {
+            fail(failure);
+        }
+    }
+
+    private void fail(@NonNull final Throwable failure) {
+        if (!closed) {
+            Log.w(TAG, "Offline caption translator unavailable", failure);
+            final List<Cue> fallback = latest;
+            close();
+            show.accept(fallback);
+            errorCallback.run();
+        }
     }
 
     boolean isReady() {
@@ -80,7 +122,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     }
 
     private void translateLatest() {
-        if (!isReady() || working || latest.isEmpty()) {
+        if (!isReady() || working || latest.isEmpty() || translator == null) {
             return;
         }
         final long ticket = sequence.advance();
@@ -95,7 +137,13 @@ final class GoldCaptionTranslator implements AutoCloseable {
             } else if (cache.containsKey(text)) {
                 translations.add(Tasks.forResult(cache.get(text)));
             } else {
-                translations.add(translator.translate(text));
+                try {
+                    translations.add(Objects.requireNonNull(translator.translate(text),
+                            "No subtitle task"));
+                } catch (final RuntimeException | LinkageError failure) {
+                    fail(failure);
+                    return;
+                }
             }
         }
         working = true;
@@ -133,7 +181,15 @@ final class GoldCaptionTranslator implements AutoCloseable {
             closed = true;
             sequence.advance();
             cache.clear();
-            translator.close();
+            final Translator active = translator;
+            translator = null;
+            if (active != null) {
+                try {
+                    active.close();
+                } catch (final RuntimeException | LinkageError failure) {
+                    Log.w(TAG, "Unable to close the caption translator", failure);
+                }
+            }
         }
     }
 }

@@ -38,6 +38,9 @@ configure<ApplicationExtension> {
         }
     }
     namespace = NEWPIPE_APPLICATION_ID_OLD
+    if (providers.gradleProperty("goldRuntimeTest").isPresent) {
+        testBuildType = "release"
+    }
 
     defaultConfig {
         applicationId = NEWPIPE_APPLICATION_ID_OLD

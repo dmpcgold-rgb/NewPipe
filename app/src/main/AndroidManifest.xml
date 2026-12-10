@@ -155,6 +155,12 @@
             android:exported="false"
             android:label="@string/recaptcha" />
 
+        <!-- The translator owns one lazy process-local ML Kit initialization. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"

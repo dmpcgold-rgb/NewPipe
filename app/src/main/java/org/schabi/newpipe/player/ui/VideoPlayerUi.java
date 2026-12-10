@@ -1287,7 +1287,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
         goldEnglishCaption = englishCaption;
         goldCaptionVideo = info.get().getUrl();
-        goldCaptionTranslator = new GoldCaptionTranslator(binding.subtitleView::setCues,
+        goldCaptionTranslator = new GoldCaptionTranslator(context, binding.subtitleView::setCues,
                 () -> {
                     if (goldEnglishSelected) {
                         binding.captionTextView.setText(R.string.gold_caption_german);
