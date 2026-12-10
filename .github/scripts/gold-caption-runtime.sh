@@ -9,18 +9,17 @@ TEST="$RUNNER_TEMP/gold-caption-test.apk"
 TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
 SIGNER="$TOOLS/apksigner"
 cert() {
-  # apkSigner changed the label in newer build tools, but the fingerprint
-  # must still match our known certificate, after cryptographic verification.
-  "$SIGNER" verify --verbose --print-certs "$1" \
-    | awk '/^(Signer #1 certificate|V[23](\.1|\.2)? Signer: certificate) SHA-256 digest:/ { print tolower($NF) }' \
-    | sort -u
+  local report
+  report="$("$SIGNER" verify --verbose --print-certs "$1")" || return 1
+  printf '%s\n' "$report" | awk '
+    /^[[:space:]]*(V[1-4](\.[0-9]+)?[[:space:]]+)?Signer([[:space:]]+#[0-9]+)?:?[[:space:]]+certificate SHA-256 digest:/ &&
+      $NF ~ /^[0-9a-fA-F]+$/ && length($NF) == 64 { print tolower($NF) }
+  ' | sort -u
 }
 APP_CERT="$(cert "$APK")" || fail 'Release APK signature did not verify.'
 [[ "$APP_CERT" = 40e76c6d956071e8166494f6ba1dbc680b817b98538c72aab29f8b2d8cb69ae3 ]] \
   || fail "Release signer mismatch: expected one known fingerprint, got ${APP_CERT:-no fingerprint}."
-bash .github/scripts/gold-caption-test-apk.sh "$TOOLS" "$TEST"
-[[ "$(cert "$TEST")" = "$APP_CERT" ]] || fail 'Instrumentation APK signer differs from app signer.'
-echo 'Installing verified release and instrumentation APKs.'
+echo 'Installing verified release APK (no instrumentation installed).'
 adb install -r "$APK"
 adb shell am start -W -n org.schabi.newpipe.gold/org.schabi.newpipe.MainActivity
 sleep 4
@@ -30,6 +29,13 @@ adb shell pidof org.schabi.newpipe.gold >/dev/null || {
 }
 echo 'PASS: signed Gold app starts independently of instrumentation.'
 adb shell am force-stop org.schabi.newpipe.gold
+bash .github/scripts/gold-caption-test-apk.sh "$TOOLS" "$TEST"
+TEST_CERT="$(cert "$TEST")" || fail 'Instrumentation APK signature did not verify.'
+if [[ "$TEST_CERT" != "$APP_CERT" ]]; then
+  "$SIGNER" verify --verbose --print-certs "$TEST" \
+    | grep -Ei 'verified using|certificate SHA-256 digest|number of signers' || true
+  fail "Instrumentation APK signer differs: ${TEST_CERT:-no recognized fingerprint}."
+fi
 adb install -r -t "$TEST"
 adb shell svc wifi enable
 mapfile -t runners < <(adb shell pm list instrumentation | tr -d '\r' \
