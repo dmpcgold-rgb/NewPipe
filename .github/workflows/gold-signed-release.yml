@@ -86,8 +86,7 @@ jobs:
             org.schabi.newpipe.player.GoldCaptionSequenceTest \
             org.schabi.newpipe.player.GoldCaptionLanguageTest
       - name: Build signed Gold release APK
-        run: ./gradlew :app:assembleRelease :app:assembleReleaseAndroidTest
-          -DpackageSuffix=.gold -PgoldRuntimeTest=true --stacktrace
+        run: ./gradlew :app:assembleRelease -DpackageSuffix=.gold --stacktrace
       - name: Enable the Android emulator
         run: sudo chmod a+rw /dev/kvm
       - name: Verify the translator inside the signed release
