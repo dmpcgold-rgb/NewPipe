@@ -69,3 +69,11 @@
     void render(...);
     void close();
 }
+
+# Test entry point constructs the same cue API that the release player uses.
+-keep class com.google.android.exoplayer2.text.Cue { public java.lang.CharSequence text; }
+-keep class com.google.android.exoplayer2.text.Cue$Builder {
+    public <init>();
+    public com.google.android.exoplayer2.text.Cue$Builder setText(java.lang.CharSequence);
+    public com.google.android.exoplayer2.text.Cue build();
+}

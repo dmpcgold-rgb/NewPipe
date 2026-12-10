@@ -59,7 +59,11 @@ configure<ApplicationExtension> {
         versionName = NEWPIPE_VERSION_NAME
         System.getProperty("versionNameSuffix")?.let { versionNameSuffix = it }
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (goldRuntimeTest) {
+            "org.schabi.newpipe.player.ui.GoldCaptionRuntimeTest"
+        } else {
+            "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
     // Stable update signing: the keystore stays in GitHub Actions secrets, never in git.
@@ -347,9 +351,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
 
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.runner)
     if (!goldRuntimeTest) {
+        androidTestImplementation(libs.androidx.junit)
+        androidTestImplementation(libs.androidx.runner)
         androidTestImplementation(libs.androidx.room.testing)
         androidTestImplementation(libs.assertj.core)
         androidTestImplementation(libs.androidx.sqlite.bundled)

@@ -34,13 +34,13 @@ adb install -r "$APK"
 adb install -r -t "$TEST"
 adb shell svc wifi enable
 mapfile -t runners < <(adb shell pm list instrumentation | tr -d '\r' \
-  | sed -nE 's#^instrumentation:([a-zA-Z0-9._]+/androidx\.test\.runner\.AndroidJUnitRunner) \(target=org\.schabi\.newpipe\.gold\)$#\1#p')
+  | sed -nE 's#^instrumentation:([a-zA-Z0-9._]+/org\.schabi\.newpipe\.player\.ui\.GoldCaptionRuntimeTest) \(target=org\.schabi\.newpipe\.gold\)$#\1#p')
 [[ ${#runners[@]} = 1 ]] || fail "Expected one runner targeting org.schabi.newpipe.gold, found ${#runners[@]}."
 echo "Running both subtitle checks on the signed Gold app."
-if ! timeout 220 adb shell am instrument -w -r -e class \
-    org.schabi.newpipe.player.ui.GoldCaptionRuntimeTest "${runners[0]}" \
+if ! timeout 220 adb shell am instrument -w -r "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \
-    || ! grep -Fx 'OK (2 tests)' "$RUNNER_TEMP/gold-runtime-test.txt"; then
+    || ! grep -Fx 'OK (2 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/gold-runtime-test.txt"; then
   adb logcat -d -s GoldCaptions AndroidRuntime
   fail 'The signed release did not pass both caption checks.'
 fi
