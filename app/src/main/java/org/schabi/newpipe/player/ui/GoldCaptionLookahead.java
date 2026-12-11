@@ -4,7 +4,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
-import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.text.Cue;
 import com.google.android.exoplayer2.text.SubtitleDecoder;
@@ -101,7 +100,7 @@ final class GoldCaptionLookahead {
                 throw new IOException("Subtitle decoder has no input buffer");
             }
             input.timeUs = 0;
-            input.subsampleOffsetUs = C.OFFSET_SAMPLE_RELATIVE;
+            input.subsampleOffsetUs = Format.OFFSET_SAMPLE_RELATIVE;
             input.ensureSpaceForWrite(bytes.length);
             if (input.data == null) {
                 throw new IOException("Subtitle decoder did not allocate its input buffer");
