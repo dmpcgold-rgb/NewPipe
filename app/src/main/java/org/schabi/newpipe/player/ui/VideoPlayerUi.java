@@ -1573,7 +1573,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
     }
 
+    private int goldProgressPercent;
+    private long goldProgressRemainingSeconds;
+
     private void showGoldDubProgress(final int percent, final long remainingSeconds) {
+        goldProgressPercent = percent;
+        goldProgressRemainingSeconds = remainingSeconds;
         if (percent >= 100) {
             binding.goldDubProgress.setText(percent == 100
                     ? R.string.gold_dub_progress_ready : R.string.gold_dub_partial);
@@ -1593,6 +1598,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         } else {
             binding.goldDubProgress.setText(context.getString(
                     R.string.gold_dub_progress_estimating, percent));
+        }
+        if (percent < 100) {
+            final int phase = goldGermanDub != null && goldGermanDub.isReady()
+                    ? R.string.gold_dub_current_ready : R.string.gold_dub_first_preparing;
+            binding.goldDubProgress.setText(context.getString(phase) + "\n"
+                    + binding.goldDubProgress.getText());
         }
         binding.goldDubProgress.setVisibility(View.VISIBLE);
     }
@@ -1626,6 +1637,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                         buildAudioTrackMenu();
                     });
             goldGermanDub.setProgressListener(this::showGoldDubProgress);
+            goldGermanDub.setOnFirstReady(() -> {
+                buildAudioTrackMenu();
+                if (goldProgressPercent < 100) {
+                    showGoldDubProgress(goldProgressPercent, goldProgressRemainingSeconds);
+                }
+            });
             goldGermanDub.setCaptionListener(line -> {
                 if (goldCaptionTranslator != null && goldEnglishSelected) {
                     GoldCaptionDisplay.apply(binding.subtitleView,

@@ -137,4 +137,6 @@
 }
 -keepclassmembers class org.schabi.newpipe.player.GoldDubSegments$Window {
     public long start;
+    public int first;
+    public int afterLast;
 }

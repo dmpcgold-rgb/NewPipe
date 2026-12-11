@@ -1108,9 +1108,11 @@
     <string name="gold_dub_voice_preview">Preview</string>
     <string name="gold_dub_voice_sample">Hallo. So klingt diese deutsche Stimme im Video.</string>
     <string name="gold_dub_voice_apply">Prepare German audio</string>
-    <string name="gold_dub_progress_preparing" formatted="false">German audio: 0% · Preparing</string>
-    <string name="gold_dub_progress_estimating">German audio: %1$d%% · Estimating time</string>
-    <string name="gold_dub_progress_eta">German audio: %1$d%% · about %2$d min %3$02d sec left</string>
-    <string name="gold_dub_progress_finishing" formatted="false">German audio: 99% · Finishing</string>
-    <string name="gold_dub_progress_ready" formatted="false">German audio: 100% · Ready</string>
+    <string name="gold_dub_current_ready">German playback ready</string>
+    <string name="gold_dub_first_preparing">Preparing the first German section</string>
+    <string name="gold_dub_progress_preparing" formatted="false">Whole video: 0% · Preparing</string>
+    <string name="gold_dub_progress_estimating">Whole video: %1$d%% · Estimating time</string>
+    <string name="gold_dub_progress_eta">Whole video: %1$d%% · about %2$d min %3$02d sec left</string>
+    <string name="gold_dub_progress_finishing" formatted="false">Whole video: 99% · Finishing</string>
+    <string name="gold_dub_progress_ready" formatted="false">Whole video: 100% · Ready</string>
 </resources>

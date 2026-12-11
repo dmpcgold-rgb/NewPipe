@@ -7,7 +7,7 @@ import java.util.List;
 public final class GoldDubSegments {
     private static final long MAX_GROUP_SPAN_MS = 25000;
     private static final int GROUP_LIMIT = 4;
-    private static final int FIRST_GROUP_LIMIT = 2;
+    private static final int FIRST_GROUP_LIMIT = 1;
 
     private GoldDubSegments() {
     }

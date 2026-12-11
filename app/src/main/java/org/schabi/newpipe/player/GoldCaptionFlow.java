@@ -18,6 +18,12 @@ public final class GoldCaptionFlow {
     private static final Pattern FILM_SHOOT = Pattern.compile(
             "(?i)\\b(shoot|shoots|shooting|shot)( (?:an?|the|this|that|each) "
                     + "(?:pilot episode|episode|scene)\\b)");
+    private static final Pattern STORY_CONTEXT = Pattern.compile(
+            "(?i)\\b(?:tv|television|tv series|show|sitcom|episode|audition|actor|actors|screenplay|"
+                    + "casting|cast|role|producer|director|studio|pilot episode)\\b");
+    private static final Pattern BOOKED_ROLE = Pattern.compile("(?i)\\bgot the gig\\b");
+    private static final Pattern STATION_PRESIDENT = Pattern.compile(
+            "(?i)\\b(?:network president|president of the network)\\b");
     private String previous = "";
     private String previousOutput = "";
     private long previousMs;
@@ -62,10 +68,21 @@ public final class GoldCaptionFlow {
 
     /** Gives the local model unambiguous English for common film-production terms. */
     public static String translationInput(final String source) {
-        if (!FILM_CONTEXT.matcher(source).find()) {
-            return source;
+        return translationInput(source, "");
+    }
+
+    /** Nearby text only disambiguates terms; it is never appended to the spoken sentence. */
+    public static String translationInput(final String source, final String nearby) {
+        String input = source;
+        if (STORY_CONTEXT.matcher(source).find() || STORY_CONTEXT.matcher(nearby).find()) {
+            input = BOOKED_ROLE.matcher(input).replaceAll("was hired for the job");
+            input = STATION_PRESIDENT.matcher(input)
+                    .replaceAll("president of the television broadcaster");
         }
-        final String casting = ACTOR_CASTING.matcher(source)
+        if (!FILM_CONTEXT.matcher(source).find() && !FILM_CONTEXT.matcher(nearby).find()) {
+            return input;
+        }
+        final String casting = ACTOR_CASTING.matcher(input)
                 .replaceAll("the process of selecting actors");
         final Matcher match = FILM_SHOOT.matcher(casting);
         final StringBuffer result = new StringBuffer();

@@ -1010,11 +1010,11 @@
     <string name="gold_dub_track_missing">Für die deutsche Tonspur wird eine lesbare deutsche oder englische Untertitelspur benötigt.</string>
     <string name="gold_dub_voice_missing">Keine deutsche Offline-Stimme installiert. In den Android-Einstellungen für Text-in-Sprache installieren.</string>
     <string name="gold_dub_prepare_failed">Deutsche Tonspur für dieses Video nicht verfügbar. Der Originalton bleibt verfügbar.</string>
-    <string name="gold_dub_partial">Tonspur bereit. Nicht passende Stellen bleiben im Original.</string>
+    <string name="gold_dub_partial">Tonspur teilweise verfügbar. Fehlende Abschnitte bleiben im Original.</string>
     <string name="gold_dub_model_failed">Übersetzung nicht verfügbar. Deutsches Sprachpaket über WLAN laden.</string>
     <string name="gold_dub_synthesis_failed">Die installierte deutsche Stimme konnte keinen Ton erzeugen.</string>
     <string name="gold_dub_storage_failed">Tonspur konnte nicht gespeichert werden. Freien Speicher prüfen.</string>
-    <string name="gold_dub_timing_failed">Die deutsche Stimme passt nicht in die verfügbaren Sprechpausen.</string>
+    <string name="gold_dub_timing_failed">Für diese Folge konnte keine spielbare deutsche Tonspur erzeugt werden.</string>
     <string name="gold_dub_playback_failed">Deutsche Tonspur konnte nicht abgespielt werden. Der Originalton bleibt an.</string>
     <string name="gold_dub_voices">Deutsche Stimmen auswählen</string>
     <string name="gold_dub_voice_explainer">Hör die installierten Stimmen an und wähle für jede markierte Person eine passende aus.</string>
@@ -1024,9 +1024,11 @@
     <string name="gold_dub_voice_preview">Anhören</string>
     <string name="gold_dub_voice_sample">Hallo. So klingt diese deutsche Stimme im Video.</string>
     <string name="gold_dub_voice_apply">Deutsche Tonspur vorbereiten</string>
-    <string name="gold_dub_progress_preparing" formatted="false">Deutsche Tonspur: 0 % · Vorbereitung</string>
-    <string name="gold_dub_progress_estimating">Deutsche Tonspur: %1$d %% · Restzeit wird berechnet</string>
-    <string name="gold_dub_progress_eta">Deutsche Tonspur: %1$d %% · noch ca. %2$d Min. %3$02d Sek.</string>
-    <string name="gold_dub_progress_finishing" formatted="false">Deutsche Tonspur: 99 % · Wird fertiggestellt</string>
-    <string name="gold_dub_progress_ready" formatted="false">Deutsche Tonspur: 100 % · Bereit</string>
+    <string name="gold_dub_current_ready">Deutsche Wiedergabe bereit</string>
+    <string name="gold_dub_first_preparing">Erster deutscher Abschnitt wird vorbereitet</string>
+    <string name="gold_dub_progress_preparing" formatted="false">Ganze Folge: 0 % · Vorbereitung</string>
+    <string name="gold_dub_progress_estimating">Ganze Folge: %1$d %% · Restzeit wird berechnet</string>
+    <string name="gold_dub_progress_eta">Ganze Folge: %1$d %% · noch ca. %2$d Min. %3$02d Sek.</string>
+    <string name="gold_dub_progress_finishing" formatted="false">Ganze Folge: 99 % · Wird fertiggestellt</string>
+    <string name="gold_dub_progress_ready" formatted="false">Ganze Folge: 100 % · Bereit</string>
 </resources>

@@ -97,6 +97,7 @@ final class GoldGermanDub implements AutoCloseable {
     private PopupWindow voicePicker;
     private Map<String, Integer> chosenVoices = Collections.emptyMap();
     private boolean ready;
+    private Runnable onFirstReady = () -> { };
     private long lastProgressMs = -1000;
     @Nullable
     private ProgressListener progressListener;
@@ -171,6 +172,10 @@ final class GoldGermanDub implements AutoCloseable {
         final int percent = GoldDubProgress.percent(total, done);
         final long seconds = GoldDubProgress.remainingSeconds(total, done, now - started);
         main.post(() -> emitProgress(percent, seconds));
+    }
+
+    void setOnFirstReady(final Runnable listener) {
+        onFirstReady = listener;
     }
 
     boolean isReady() {
@@ -376,8 +381,8 @@ final class GoldGermanDub implements AutoCloseable {
                 .filter(v -> !v.isNetworkConnectionRequired())
                 .filter(v -> v.getFeatures() == null || !v.getFeatures().contains(
                         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
-                .sorted(Comparator.comparing((Voice v) -> v.equals(preferred))
-                        .thenComparingInt(Voice::getQuality)
+                .sorted(Comparator.comparingInt(Voice::getQuality)
+                        .thenComparing((Voice v) -> v.equals(preferred))
                         .thenComparing(v -> Locale.GERMANY.equals(v.getLocale()))
                         .thenComparing(Voice::getName).reversed())
                 .limit(12)
@@ -465,7 +470,11 @@ final class GoldGermanDub implements AutoCloseable {
                         if (local == null) {
                             translated = block.text;
                         } else {
-                            final String text = GoldCaptionFlow.translationInput(block.text);
+                            final String near = i > 0
+                                    && block.speaker.equals(blocks.get(i - 1).speaker)
+                                    && block.fromMs - blocks.get(i - 1).toMs < 1800
+                                    ? blocks.get(i - 1).text : "";
+                            final String text = GoldCaptionFlow.translationInput(block.text, near);
                             final String key = block.speaker + "\n" + text;
                             final String cached = recentTranslations.get(key);
                             if (cached != null) {
@@ -589,8 +598,12 @@ final class GoldGermanDub implements AutoCloseable {
             audio.setOnPreparedListener(loaded -> {
                 if (!closed && narration == loaded) {
                     audioPrepared = true;
+                    final boolean firstReady = !ready;
                     ready = true;
                     seek(video.getCurrentPosition());
+                    if (firstReady) {
+                        onFirstReady.run();
+                    }
                 }
             });
             audio.setOnSeekCompleteListener(loaded -> {

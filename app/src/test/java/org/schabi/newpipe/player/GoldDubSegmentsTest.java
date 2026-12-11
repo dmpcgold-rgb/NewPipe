@@ -18,13 +18,13 @@ public final class GoldDubSegmentsTest {
     }
 
     @Test
-    public void firstAudioNeedsTwoPhrasesNotTheWholeEpisode() {
+    public void firstAudioNeedsOnlyOnePhrase() {
         final List<GoldDubSegments.Window> windows = GoldDubSegments.plan(dialogue(), 400000, 0);
         final boolean[] done = new boolean[windows.size()];
         final GoldDubSegments.Window first = windows.get(GoldDubSegments.next(windows, done, 0));
         assertEquals(0, first.first);
-        assertEquals(2, first.afterLast);
-        assertTrue(first.end <= 10000);
+        assertEquals(1, first.afterLast);
+        assertTrue(first.end <= 5000);
         assertTrue(windows.size() > 2);
     }
 
@@ -35,7 +35,7 @@ public final class GoldDubSegmentsTest {
         final boolean[] done = new boolean[windows.size()];
         final int first = GoldDubSegments.next(windows, done, 100000);
         assertEquals(100000, windows.get(first).start);
-        assertEquals(2, windows.get(first).afterLast - windows.get(first).first);
+        assertEquals(1, windows.get(first).afterLast - windows.get(first).first);
         done[first] = true;
         final int jump = GoldDubSegments.next(windows, done, 300000);
         assertTrue(windows.get(jump).start >= 280000);

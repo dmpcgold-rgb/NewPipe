@@ -94,6 +94,10 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         assertTrue("Should not wait for the beginning or render the whole episode",
                 plan.size() >= 2 && first > 0
                 && plan.get(first).getClass().getField("start").getLong(plan.get(first)) == 25000L);
+        final Class<?> window = plan.get(first).getClass();
+        assertTrue("The first playable segment needs only one complete translated sentence",
+                window.getField("afterLast").getInt(plan.get(first))
+                - window.getField("first").getInt(plan.get(first)) == 1);
     }
 
     private void germanProgressShowsPercentMinutesAndSeconds() {
@@ -108,7 +112,13 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         assertTrue("German progress UI resources must be packaged", text != 0 && view != 0);
         final String actual = german.getString(text, 42, 2, 7);
         assertTrue("Expected percent, minutes and zero-padded seconds: " + actual,
-                actual.contains("42 %") && actual.contains("2 Min. 07 Sek."));
+                actual.contains("42 %") && actual.contains("2 Min. 07 Sek.")
+                        && actual.contains("Ganze Folge"));
+        final int firstReady = german.getResources().getIdentifier("gold_dub_current_ready",
+                "string", app.getPackageName());
+        assertTrue("Playback readiness is a different status than full video progress",
+                firstReady != 0 && german.getString(firstReady).contains("Wiedergabe")
+                        && !german.getString(firstReady).contains("%"));
     }
 
     private static void assertTrue(final String message, final boolean value) {

@@ -47,4 +47,14 @@ public final class GoldCaptionFlowTest {
         flow.accept(first, 4000);
         assertEquals(rolling, flow.accept(rolling, 9500));
     }
+    @Test
+    public void nearbyTvContextDisambiguatesWithoutAddingWordsFromNeighbour() {
+        assertEquals("He was hired for the job.", GoldCaptionFlow.translationInput(
+                "He got the gig.", "They auditioned for the show."));
+        assertEquals("I met the president of the television broadcaster.",
+                GoldCaptionFlow.translationInput("I met the network president.",
+                        "We recorded a television episode."));
+        assertEquals("He got the gig.", GoldCaptionFlow.translationInput(
+                "He got the gig.", "He plays music at weddings."));
+    }
 }
