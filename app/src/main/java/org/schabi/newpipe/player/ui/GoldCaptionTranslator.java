@@ -18,6 +18,7 @@ import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
 
+import org.schabi.newpipe.player.GoldCaptionFlow;
 import org.schabi.newpipe.player.GoldCaptionSequence;
 import org.schabi.newpipe.player.GoldCaptionTimeline;
 
@@ -42,6 +43,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private static final long MAX_TRANSITION_MS = 350;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final GoldCaptionSequence sequence = new GoldCaptionSequence();
+    private final GoldCaptionFlow localFlow = new GoldCaptionFlow();
     private final Consumer<List<Cue>> show;
     private final Runnable readyCallback;
     private final Runnable errorCallback;
@@ -73,6 +75,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     @Nullable
     private Call lookaheadCall;
     private List<Cue> latest = Collections.emptyList();
+    private List<Cue> latestOriginal = Collections.emptyList();
 
     private static synchronized Translator openTranslator(@NonNull final Context context) {
         if (!mlKitInitialized) {
@@ -126,7 +129,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private void fail(@NonNull final Throwable failure) {
         if (!closed) {
             Log.w(TAG, "Offline caption translator unavailable", failure);
-            final List<Cue> fallback = latest;
+            final List<Cue> fallback = latestOriginal;
             close();
             show.accept(fallback);
             errorCallback.run();
@@ -145,7 +148,18 @@ final class GoldCaptionTranslator implements AutoCloseable {
             publishProvider(playbackClock.getAsLong());
             return;
         }
-        latest = new ArrayList<>(cues);
+        latestOriginal = new ArrayList<>(cues);
+        latest = latestOriginal;
+        if (isReady() && cues.size() == 1 && cues.get(0).text != null) {
+            final String sourceText = cues.get(0).text.toString();
+            final String cleanText = localFlow.accept(sourceText, positionMs);
+            if (!cleanText.equals(GoldCaptionDisplay.normalizeText(sourceText))) {
+                latest = Collections.singletonList(GoldCaptionDisplay.translatedCue(cleanText));
+            }
+        } else {
+            // An empty event, a bitmap, or simultaneous speakers separate rolling windows.
+            localFlow.reset();
+        }
         sequence.advance();
 
         final List<Cue> cached = cachedCues();
@@ -242,14 +256,16 @@ final class GoldCaptionTranslator implements AutoCloseable {
             return latest;
         }
         final List<Cue> output = new ArrayList<>();
-        for (final Cue cue : latest) {
+        for (int i = 0; i < latest.size(); i++) {
+            final Cue cue = latest.get(i);
             final String source = cue.text == null ? ""
                     : GoldCaptionDisplay.normalizeText(cue.text.toString());
             if (source.isBlank() || source.length() > MAX_TEXT_LENGTH) {
                 output.add(cue);
             } else if (cache.containsKey(source)) {
                 final String text = cache.get(source);
-                output.add(text == null ? cue : GoldCaptionDisplay.translatedCue(text));
+                output.add(text == null ? latestOriginal.get(i)
+                        : GoldCaptionDisplay.translatedCue(text));
             } else {
                 return null;
             }
@@ -283,7 +299,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
         final String text = GoldCaptionDisplay.normalizeText(candidate);
         try {
             working = true;
-            translator.translate(text).addOnCompleteListener(result -> {
+            translator.translate(GoldCaptionFlow.translationInput(text)).addOnCompleteListener(result -> {
                 working = false;
                 if (!closed) {
                     remember(text, result.isSuccessful() ? result.getResult() : null);
@@ -312,6 +328,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
         }
         final long ticket = sequence.advance();
         final List<Cue> cues = latest;
+        final List<Cue> originals = latestOriginal;
         final List<Task<String>> translations = new ArrayList<>();
         final List<String> sourceTexts = new ArrayList<>();
         for (final Cue cue : cues) {
@@ -324,7 +341,8 @@ final class GoldCaptionTranslator implements AutoCloseable {
                 translations.add(Tasks.forResult(cache.get(text)));
             } else {
                 try {
-                    translations.add(Objects.requireNonNull(translator.translate(text),
+                    translations.add(Objects.requireNonNull(
+                            translator.translate(GoldCaptionFlow.translationInput(text)),
                             "No subtitle task"));
                 } catch (final RuntimeException | LinkageError failure) {
                     fail(failure);
@@ -342,7 +360,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
             for (int i = 0; i < cues.size(); i++) {
                 final Task<String> translation = translations.get(i);
                 final String text = translation.isSuccessful() ? translation.getResult() : null;
-                final Cue cue = cues.get(i);
+                final Cue cue = originals.get(i);
                 if (text != null && !text.isBlank()) {
                     remember(sourceTexts.get(i), text);
                     output.add(GoldCaptionDisplay.translatedCue(text));

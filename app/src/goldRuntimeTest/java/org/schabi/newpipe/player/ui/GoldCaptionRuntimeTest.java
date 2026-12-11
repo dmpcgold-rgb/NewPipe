@@ -41,12 +41,14 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             readableCaptionAtPortraitWidths();
             futureCaptionIsTranslatedBeforeItIsShown();
             providerCaptionsPreserveTimedLinesAndSilence();
+            rollingCaptionsDoNotRetranslateTheirOverlap();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
                     + "PASS: timed subtitle pre-translated without displaying it early.\n"
                     + "PASS: provider captions preserve timed lines and silence.\n"
-                    + "OK (5 tests)\n");
+                    + "PASS: local rolling caption emits only the fresh part.\n"
+                    + "OK (6 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -80,9 +82,13 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
     }
 
     private Object cue() {
+        return cue("Good morning.");
+    }
+
+    private Object cue(final String text) {
         try {
             return invoke(invoke(targetClass("com.google.android.exoplayer2.text.Cue$Builder")
-                    .getDeclaredConstructor().newInstance(), "setText", "Good morning."), "build");
+                    .getDeclaredConstructor().newInstance(), "setText", text), "build");
         } catch (final ReflectiveOperationException failure) {
             throw new IllegalStateException("Release caption cue", failure);
         }
@@ -157,7 +163,8 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                 final Method format = display.getDeclaredMethod("translatedCue", String.class);
                 apply.setAccessible(true);
                 format.setAccessible(true);
-                final String text = "Die Beziehung der beiden steht im Mittelpunkt der Serie.";
+                final String text = "Die Beziehung der beiden steht seit der ersten Episode im "
+                        + "Mittelpunkt dieser Serie.";
                 final Object cue = format.invoke(null, text);
                 final List<?> cues = Collections.singletonList(cue);
                 assertTrue("Long caption text was changed", text.equals(textOf(cues)));
@@ -292,6 +299,43 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                         format.invoke(null, twoLines.get(0))))));
         assertTrue("Provider text must disappear at the end", ((List<?>) invoke(timeline,
                 "activeAt", 4000L)).isEmpty());
+    }
+
+    private void rollingCaptionsDoNotRetranslateTheirOverlap() throws InterruptedException {
+        final CountDownLatch ready = new CountDownLatch(1);
+        final CountDownLatch morning = new CountDownLatch(1);
+        final AtomicBoolean failed = new AtomicBoolean();
+        final AtomicReference<String> rendered = new AtomicReference<>("");
+        final AtomicReference<Object> holder = new AtomicReference<>();
+        runOnMainSync(() -> {
+            final Object tested = controller(false, text -> {
+                rendered.set(text);
+                if (text.toLowerCase(Locale.ROOT).contains("morgen")) {
+                    morning.countDown();
+                }
+            }, ready::countDown, () -> {
+                failed.set(true);
+                ready.countDown();
+            });
+            holder.set(tested);
+            invoke(tested, "prepare");
+        });
+        try {
+            assertTrue("Rolling translator not ready", ready.await(30, TimeUnit.SECONDS));
+            assertTrue("Rolling translator model failed", !failed.get());
+            runOnMainSync(() -> {
+                final Object tested = holder.get();
+                invoke(tested, "updatePosition", 1000L);
+                invoke(tested, "render", List.of(cue("Yesterday we went to the library.")));
+                invoke(tested, "updatePosition", 2800L);
+                invoke(tested, "render", List.of(cue("went to the library. Good morning to all.")));
+            });
+            assertTrue("New line not translated", morning.await(20, TimeUnit.SECONDS));
+            assertTrue("Old part appeared again", !rendered.get().toLowerCase(Locale.ROOT)
+                    .contains("bibliothek"));
+        } finally {
+            runOnMainSync(() -> invoke(holder.get(), "close"));
+        }
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {

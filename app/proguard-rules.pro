@@ -68,6 +68,7 @@
     void prepare();
     void render(...);
     void setLookahead(...);
+    void updatePosition(long);
     boolean hasPreparedText(java.lang.String);
     void close();
 }

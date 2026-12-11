@@ -27,7 +27,7 @@ final class GoldCaptionDisplay {
             view.setFractionalTextSize(0.056f * captionScale);
         } else {
             // The compact portrait player must not scale the font down with video height.
-            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * captionScale);
+            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * captionScale);
         }
     }
 
