@@ -73,6 +73,21 @@ public final class GoldDubWave implements Closeable {
 
     public boolean add(final File wav, final long startMs, final long limitMs,
                        final double maxCompression) throws IOException {
+        return fit(wav, startMs, limitMs, maxCompression) == 0;
+    }
+
+    /**
+     * Keep natural speech when it fits. Otherwise request at most one faster synthesis,
+     * based on the measured PCM length in the actual unoccupied window. Zero means written;
+     * a negative result means there is no usable window.
+     */
+    public float addOrRetryRate(final File wav, final long startMs, final long limitMs)
+            throws IOException {
+        return fit(wav, startMs, limitMs, 1.02);
+    }
+
+    private float fit(final File wav, final long startMs, final long limitMs,
+                      final double maxCompression) throws IOException {
         try (RandomAccessFile in = new RandomAccessFile(wav, "r")) {
             if (in.readInt() != 0x52494646 || Integer.reverseBytes(in.readInt()) < 36
                     || in.readInt() != 0x57415645) {
@@ -121,9 +136,13 @@ public final class GoldDubWave implements Closeable {
             final long destination = Math.max(source, writtenSamples);
             final long limit = Math.min(durationMs, limitMs) * RATE / 1000;
             final int count = (int) Math.min(normalCount, limit - destination);
-            if (count <= 0 || destination - source > RATE * 2
-                    || normalCount > count * maxCompression) {
-                return false;
+            if (count <= 0 || destination - source > RATE * 2) {
+                return -1;
+            }
+            if (normalCount > count * maxCompression) {
+                // Engines differ slightly in their rate response. Aim a little inside the
+                // deadline; never ask an engine to speak faster than the previous upper bound.
+                return (float) Math.min(1.43, 1.02 * normalCount / count);
             }
             final byte[] pcm = new byte[count * 2];
             for (int i = 0; i < count; i++) {
@@ -147,7 +166,7 @@ public final class GoldDubWave implements Closeable {
             } else {
                 spans.add(next);
             }
-            return true;
+            return 0;
         }
     }
 

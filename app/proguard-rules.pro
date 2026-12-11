@@ -115,6 +115,7 @@
 -keep class org.schabi.newpipe.player.GoldDubWave {
     public <init>(java.io.File, long);
     public void add(java.io.File, long);
+    public float addOrRetryRate(java.io.File, long, long);
     public boolean add(java.io.File, long, long);
     public void close();
 }

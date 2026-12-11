@@ -131,6 +131,33 @@ public final class GoldDubPlanTest {
         }
     }
 
+    @Test
+    public void measuredSpeechRatesUseOnlySpaceBeforeNextPhrase() throws Exception {
+        final File input = File.createTempFile("voice-fit", ".wav");
+        final File output = File.createTempFile("voice-track", ".wav");
+        try (GoldDubWave wave = new GoldDubWave(output, 3000)) {
+            fixture(input, 1100, 1000);
+            assertEquals(1.122f, wave.addOrRetryRate(input, 500, 1500), 0.001f);
+            assertTrue(wave.getSpans().isEmpty());
+
+            fixture(input, 980, 1000);
+            assertEquals(0f, wave.addOrRetryRate(input, 500, 1500), 0f);
+            assertFalse(GoldDubWave.contains(wave.getSpans(), 1480));
+
+            fixture(input, 900, 2000);
+            assertEquals(1.43f, wave.addOrRetryRate(input, 1200, 2000), 0f);
+            assertEquals(-1f, wave.addOrRetryRate(input, 1200, 1480), 0f);
+
+            fixture(input, 520, 2000);
+            assertTrue(wave.add(input, 1200, 2000, 1.10));
+            assertTrue(GoldDubWave.contains(wave.getSpans(), 1999));
+            assertFalse(GoldDubWave.contains(wave.getSpans(), 2000));
+        } finally {
+            input.delete();
+            output.delete();
+        }
+    }
+
     private static void scalarFixture(final File path, final int format, final int bits)
             throws IOException {
         try (RandomAccessFile file = new RandomAccessFile(path, "rw")) {

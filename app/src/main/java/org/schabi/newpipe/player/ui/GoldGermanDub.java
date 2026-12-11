@@ -408,6 +408,7 @@ final class GoldGermanDub implements AutoCloseable {
                     blocks, durationMs, requestedPosition);
             final boolean[] done = new boolean[windows.size()];
             final int[] voiceSlots = new int[blocks.size()];
+            final Map<String, String> recentTranslations = new LinkedHashMap<>();
             final GoldDubSpeakers slots = GoldDubSpeakers.parse(null);
             for (int i = 0; i < blocks.size(); i++) {
                 final String speaker = blocks.get(i).speaker;
@@ -433,9 +434,27 @@ final class GoldGermanDub implements AutoCloseable {
                         reportProgress(blocks.size(), processed++, started);
                         final GoldDubPlan.Block block = blocks.get(i);
                         phase = R.string.gold_dub_model_failed;
-                        final String translated = local == null ? block.text
-                                : Tasks.await(local.translate(GoldCaptionFlow.translationInput(
-                                        block.text)), 20, TimeUnit.SECONDS);
+                        final String translated;
+                        if (local == null) {
+                            translated = block.text;
+                        } else {
+                            final String text = GoldCaptionFlow.translationInput(block.text);
+                            final String key = block.speaker + "\n" + text;
+                            final String cached = recentTranslations.get(key);
+                            if (cached != null) {
+                                translated = cached;
+                            } else {
+                                translated = Tasks.await(local.translate(text),
+                                        20, TimeUnit.SECONDS);
+                                if (translated != null && !translated.trim().isEmpty()) {
+                                    if (recentTranslations.size() >= 192) {
+                                        recentTranslations.remove(
+                                                recentTranslations.keySet().iterator().next());
+                                    }
+                                    recentTranslations.put(key, translated);
+                                }
+                            }
+                        }
                         phase = R.string.gold_dub_synthesis_failed;
                         if (translated == null || translated.trim().isEmpty()
                                 || translated.length() > TextToSpeech.getMaxSpeechInputLength()) {
@@ -460,15 +479,11 @@ final class GoldGermanDub implements AutoCloseable {
                             continue;
                         }
                         synthesisErrors = 0;
-                        boolean included = wave.add(phraseFile, from, limit, 1.02);
-                        if (!included && synthesize(engine, translated, i + "-moderate", 1.13f)) {
-                            included = wave.add(phraseFile, from, limit, 1.03);
-                        }
-                        if (!included && synthesize(engine, translated, i + "-fast", 1.27f)) {
-                            included = wave.add(phraseFile, from, limit, 1.07);
-                        }
-                        if (!included && synthesize(engine, translated, i + "-rescue", 1.43f)) {
-                            included = wave.add(phraseFile, from, limit);
+                        final float retryRate = wave.addOrRetryRate(phraseFile, from, limit);
+                        boolean included = retryRate == 0;
+                        if (retryRate > 0 && synthesize(engine, translated, i + "-fit", retryRate)) {
+                            // Permit only a small correction when the engine misses its target.
+                            included = wave.add(phraseFile, from, limit, 1.10);
                         }
                         if (!included) {
                             missing++;

@@ -60,6 +60,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: local rolling caption emits only the fresh part.\n"
                     + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
                     + "PASS: prepared narration is playable and timed in Android.\n"
+                    + "PASS: measured German speech requests one bounded rate adjustment.\n"
                     + "PASS: local narration is excluded when YouTube offers German audio.\n"
                     + "PASS: explicit speaker cues preserved and incomplete German source "
                     + "rejected.\n"
@@ -465,6 +466,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             final Object wave = targetClass("org.schabi.newpipe.player.GoldDubWave")
                     .getDeclaredConstructor(File.class, long.class).newInstance(output, 4000L);
             try {
+                final float measured = (float) invoke(wave, "addOrRetryRate", input, 1500L, 1900L);
+                assertTrue("A 500 ms clip needs a measured retry for a 400 ms slot",
+                        measured > 1.23f && measured < 1.31f);
                 invoke(wave, "add", input, 1500L);
                 assertTrue("Overflow must not abort narration",
                         Boolean.FALSE.equals(invoke(wave, "add", input, 2300L, 2400L)));
