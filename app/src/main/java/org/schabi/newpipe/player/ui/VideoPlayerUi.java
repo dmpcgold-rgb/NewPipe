@@ -1583,7 +1583,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             goldGermanDub = new GoldGermanDub(context, player.getExoPlayer(),
                     info.get().getDuration() * 1000, message -> {
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show();
-                        if (message == R.string.gold_dub_ready) {
+                        if (message == R.string.gold_dub_ready
+                                || message == R.string.gold_dub_partial) {
                             buildAudioTrackMenu();
                         }
                     }, () -> {
@@ -1597,7 +1598,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         } catch (final IOException | RuntimeException failure) {
             stopGoldDub();
             buildAudioTrackMenu();
-            Toast.makeText(context, R.string.gold_dub_prepare_failed, Toast.LENGTH_LONG).show();
+            Toast.makeText(context, R.string.gold_dub_storage_failed, Toast.LENGTH_LONG).show();
         }
     }
 

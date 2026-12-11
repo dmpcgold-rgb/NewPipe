@@ -1094,4 +1094,10 @@
     <string name="gold_dub_track_missing">German narration needs a readable German or English caption track.</string>
     <string name="gold_dub_voice_missing">No installed German offline voice. Install one in Android text-to-speech settings.</string>
     <string name="gold_dub_prepare_failed">German narration is unavailable for this video. Original audio remains available.</string>
+    <string name="gold_dub_partial">Narration ready. Sections that did not fit retain original audio.</string>
+    <string name="gold_dub_model_failed">Translation unavailable. Download the German language model on Wi-Fi.</string>
+    <string name="gold_dub_synthesis_failed">The installed German voice could not generate audio.</string>
+    <string name="gold_dub_storage_failed">Could not save narration. Check available storage.</string>
+    <string name="gold_dub_timing_failed">The German voice does not fit the available speech windows.</string>
+    <string name="gold_dub_playback_failed">Could not play the German narration. Original audio remains on.</string>
 </resources>

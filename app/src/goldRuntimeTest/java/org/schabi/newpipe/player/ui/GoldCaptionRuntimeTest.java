@@ -403,6 +403,10 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     .getDeclaredConstructor(File.class, long.class).newInstance(output, 4000L);
             try {
                 invoke(wave, "add", input, 1500L);
+                assertTrue("Overflow must not abort narration",
+                        Boolean.FALSE.equals(invoke(wave, "add", input, 2300L, 2400L)));
+                assertTrue("Later phrase remains available",
+                        Boolean.TRUE.equals(invoke(wave, "add", input, 3000L, 3600L)));
             } finally {
                 invoke(wave, "close");
             }
@@ -411,6 +415,11 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                 assertTrue("Unexpected audio before start", pcm.readShort() == 0);
                 pcm.seek(44 + 1500 * 48);
                 assertTrue("Voice PCM did not start at its time",
+                        Short.reverseBytes(pcm.readShort()) == 1200);
+                pcm.seek(44 + 2350 * 48);
+                assertTrue("Skipped window must remain silent", pcm.readShort() == 0);
+                pcm.seek(44 + 3000 * 48);
+                assertTrue("Later phrase must remain playable",
                         Short.reverseBytes(pcm.readShort()) == 1200);
             }
             final MediaPlayer decoder = new MediaPlayer();

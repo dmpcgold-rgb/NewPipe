@@ -75,8 +75,8 @@ public final class GoldDubPlan {
             }
         }
         flush(output, phrase, from, to);
-        if (output.size() > 900) {
-            throw new IllegalArgumentException("Dub has more than 900 phrases");
+        if (output.size() > 3600) {
+            throw new IllegalArgumentException("Dub has more than 3600 phrases");
         }
         return output;
     }

@@ -4,6 +4,9 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** Private, bounded 24 kHz mono PCM timeline for generated narration. */
 public final class GoldDubWave implements Closeable {
@@ -13,6 +16,7 @@ public final class GoldDubWave implements Closeable {
     private final RandomAccessFile output;
     private final long durationMs;
     private long writtenSamples;
+    private final List<Span> spans = new ArrayList<>();
 
     public GoldDubWave(final File path, final long durationMs) throws IOException {
         if (durationMs <= 0 || durationMs > GoldDubPlan.MAX_DURATION_MS) {
@@ -54,6 +58,16 @@ public final class GoldDubWave implements Closeable {
      * Low-cost rate conversion normalizes phone-specific PCM formats.
      */
     public void add(final File wav, final long startMs) throws IOException {
+        if (!add(wav, startMs, durationMs)) {
+            throw new IOException("Voice durations do not fit source timing");
+        }
+    }
+
+    /**
+     * Fit a small overrun in the available window instead of shifting the next sentence.
+     * Return false for a phrase that would need excessive compression.
+     */
+    public boolean add(final File wav, final long startMs, final long limitMs) throws IOException {
         try (RandomAccessFile in = new RandomAccessFile(wav, "r")) {
             if (in.readInt() != 0x52494646 || Integer.reverseBytes(in.readInt()) < 36
                     || in.readInt() != 0x57415645) {
@@ -61,6 +75,8 @@ public final class GoldDubWave implements Closeable {
             }
             int rate = 0;
             int channels = 0;
+            int format = 0;
+            int bits = 0;
             byte[] data = null;
             while (in.getFilePointer() + 8 <= in.length()) {
                 final int id = in.readInt();
@@ -70,13 +86,13 @@ public final class GoldDubWave implements Closeable {
                     throw new IOException("Invalid voice chunk");
                 }
                 if (id == 0x666d7420 && size >= 16) {
-                    final int format = Short.reverseBytes(in.readShort()) & 0xffff;
+                    format = Short.reverseBytes(in.readShort()) & 0xffff;
                     channels = Short.reverseBytes(in.readShort()) & 0xffff;
                     rate = Integer.reverseBytes(in.readInt());
                     in.skipBytes(6);
-                    final int bits = Short.reverseBytes(in.readShort()) & 0xffff;
-                    if (format != 1 || channels < 1 || channels > 2 || bits != 16
-                            || rate < 8000 || rate > 48000) {
+                    bits = Short.reverseBytes(in.readShort()) & 0xffff;
+                    if (!((format == 1 && (bits == 8 || bits == 16)) || (format == 3 && bits == 32))
+                            || channels < 1 || channels > 2 || rate < 8000 || rate > 48000) {
                         throw new IOException("Unsupported offline voice PCM format");
                     }
                 } else if (id == 0x64617461) {
@@ -89,27 +105,28 @@ public final class GoldDubWave implements Closeable {
                 }
                 in.seek(start + size + (size & 1));
             }
-            if (data == null || rate == 0 || channels == 0 || data.length % (2 * channels) != 0) {
+            final int bytes = bits / 8;
+            if (data == null || rate == 0 || channels == 0 || bytes == 0
+                    || data.length % (bytes * channels) != 0) {
                 throw new IOException("Voice file has no usable samples");
             }
-            final int frames = data.length / (2 * channels);
-            final int count = (int) ((long) frames * RATE / rate);
+            final int frames = data.length / (bytes * channels);
+            final int normalCount = (int) ((long) frames * RATE / rate);
             final long source = Math.max(0, startMs) * RATE / 1000;
             final long destination = Math.max(source, writtenSamples);
-            // Do not play captions over unrelated footage if the locally generated voice
-            // cannot keep up. Keep the original in that case, never silently clip speech.
-            if (destination - source > RATE * 2
-                    || destination + count > durationMs * RATE / 1000) {
-                throw new IOException("Voice durations do not fit source timing");
+            final long limit = Math.min(durationMs, limitMs) * RATE / 1000;
+            final int count = (int) Math.min(normalCount, limit - destination);
+            if (count <= 0 || destination - source > RATE * 2
+                    || normalCount > count * 1.24) {
+                return false;
             }
             final byte[] pcm = new byte[count * 2];
             for (int i = 0; i < count; i++) {
-                final int frame = (int) ((long) i * rate / RATE);
-                final int base = frame * channels * 2;
-                int sample = (short) ((data[base] & 0xff) | (data[base + 1] << 8));
+                final int frame = (int) ((long) i * frames / count);
+                final int base = frame * channels * bytes;
+                int sample = sample(data, base, bytes);
                 if (channels == 2) {
-                    sample = (sample
-                            + (short) ((data[base + 2] & 0xff) | (data[base + 3] << 8))) / 2;
+                    sample = (sample + sample(data, base + bytes, bytes)) / 2;
                 }
                 pcm[i * 2] = (byte) sample;
                 pcm[i * 2 + 1] = (byte) (sample >> 8);
@@ -117,6 +134,60 @@ public final class GoldDubWave implements Closeable {
             output.seek(HEADER + destination * 2);
             output.write(pcm);
             writtenSamples = destination + count;
+            final Span next = new Span(destination * 1000 / RATE,
+                    (writtenSamples * 1000 + RATE - 1) / RATE);
+            final int last = spans.size() - 1;
+            if (last >= 0 && spans.get(last).toMs >= next.fromMs) {
+                spans.set(last, new Span(spans.get(last).fromMs, next.toMs));
+            } else {
+                spans.add(next);
+            }
+            return true;
+        }
+    }
+
+    private static int sample(final byte[] pcm, final int at, final int bytes) {
+        if (bytes == 1) {
+            return ((pcm[at] & 0xff) - 128) << 8;
+        }
+        if (bytes == 2) {
+            return (short) ((pcm[at] & 0xff) | (pcm[at + 1] << 8));
+        }
+        final float sample = Float.intBitsToFloat((pcm[at] & 0xff)
+                | ((pcm[at + 1] & 0xff) << 8) | ((pcm[at + 2] & 0xff) << 16)
+                | (pcm[at + 3] << 24));
+        return Float.isNaN(sample) ? 0
+                : Math.max(-32768, Math.min(32767, Math.round(sample * 32768)));
+    }
+
+    public List<Span> getSpans() {
+        return Collections.unmodifiableList(new ArrayList<>(spans));
+    }
+
+    public static boolean contains(final List<Span> timeline, final long positionMs) {
+        int low = 0;
+        int high = timeline.size() - 1;
+        while (low <= high) {
+            final int mid = (low + high) >>> 1;
+            final Span span = timeline.get(mid);
+            if (positionMs >= span.toMs) {
+                low = mid + 1;
+            } else if (positionMs < span.fromMs) {
+                high = mid - 1;
+            } else {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static final class Span {
+        final long fromMs;
+        final long toMs;
+
+        Span(final long fromMs, final long toMs) {
+            this.fromMs = fromMs;
+            this.toMs = toMs;
         }
     }
 

@@ -10,6 +10,7 @@ import org.junit.Test;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -69,6 +70,93 @@ public final class GoldDubPlanTest {
         } finally {
             input.delete();
             output.delete();
+        }
+    }
+
+    @Test
+    public void buildsMoreThan900PhrasesForALongPodcast() {
+        final List<GoldCaptionTimeline.Entry> lines = new ArrayList<>();
+        for (int i = 0; i < 1050; i++) {
+            lines.add(new GoldCaptionTimeline.Entry(i * 2500L,
+                    "This is the separate and numbered sentence " + i + "."));
+        }
+        assertEquals(1050, new GoldCaptionTimeline(lines).dubBlocks(46 * 60 * 1000L).size());
+    }
+
+    @Test
+    public void shortOverrunFitsButOversizedLineKeepsOriginalAndLaterLinePlays() throws Exception {
+        final File input = File.createTempFile("voice-overrun", ".wav");
+        final File output = File.createTempFile("voice-track", ".wav");
+        try {
+            fixture(input, 1000, 1200);
+            try (GoldDubWave wave = new GoldDubWave(output, 6000)) {
+                assertTrue(wave.add(input, 1000, 1850));
+                assertFalse(wave.add(input, 2000, 2300));
+                assertTrue(wave.add(input, 4000, 5000));
+                final List<GoldDubWave.Span> speech = wave.getSpans();
+                assertTrue(GoldDubWave.contains(speech, 1849));
+                assertFalse(GoldDubWave.contains(speech, 1850));
+                assertFalse(GoldDubWave.contains(speech, 2250));
+                assertTrue(GoldDubWave.contains(speech, 4000));
+                assertFalse(GoldDubWave.contains(speech, 5000));
+            }
+            try (RandomAccessFile wav = new RandomAccessFile(output, "r")) {
+                sample(wav, 2250, 0);
+                sample(wav, 4010, 1200);
+            }
+        } finally {
+            input.delete();
+            output.delete();
+        }
+    }
+
+    @Test
+    public void supportsAndroidUnsigned8BitAndFloatSpeech() throws Exception {
+        final File input = File.createTempFile("voice-format", ".wav");
+        final File output = File.createTempFile("voice-track", ".wav");
+        try {
+            try (GoldDubWave wave = new GoldDubWave(output, 3000)) {
+                scalarFixture(input, 1, 8);
+                assertTrue(wave.add(input, 500, 1400));
+                scalarFixture(input, 3, 32);
+                assertTrue(wave.add(input, 1500, 2400));
+            }
+            try (RandomAccessFile wav = new RandomAccessFile(output, "r")) {
+                sample(wav, 500, 8192);
+                sample(wav, 1500, 16384);
+            }
+        } finally {
+            input.delete();
+            output.delete();
+        }
+    }
+
+    private static void scalarFixture(final File path, final int format, final int bits)
+            throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(path, "rw")) {
+            file.setLength(0);
+            final int bytes = bits / 8;
+            final int count = 8000;
+            final int size = bytes * count;
+            file.writeBytes("RIFF");
+            file.writeInt(Integer.reverseBytes(36 + size));
+            file.writeBytes("WAVEfmt ");
+            file.writeInt(Integer.reverseBytes(16));
+            file.writeShort(Short.reverseBytes((short) format));
+            file.writeShort(Short.reverseBytes((short) 1));
+            file.writeInt(Integer.reverseBytes(16000));
+            file.writeInt(Integer.reverseBytes(16000 * bytes));
+            file.writeShort(Short.reverseBytes((short) bytes));
+            file.writeShort(Short.reverseBytes((short) bits));
+            file.writeBytes("data");
+            file.writeInt(Integer.reverseBytes(size));
+            for (int i = 0; i < count; i++) {
+                if (format == 3) {
+                    file.writeInt(Integer.reverseBytes(Float.floatToIntBits(0.5f)));
+                } else {
+                    file.writeByte(160);
+                }
+            }
         }
     }
 
