@@ -24,6 +24,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.player.GoldCaptionFlow;
 import org.schabi.newpipe.player.GoldCaptionTimeline;
 import org.schabi.newpipe.player.GoldDubPlan;
+import org.schabi.newpipe.player.GoldDubSpeakers;
 import org.schabi.newpipe.player.GoldDubWave;
 
 import java.io.File;
@@ -35,13 +36,14 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.function.IntConsumer;
 
 import okhttp3.Call;
 
 /** Prepares a separate on-device German narration; never uploads the video's audio. */
 final class GoldGermanDub implements AutoCloseable {
-    private static final float ORIGINAL_MIX = 0.16f;
+    private static final float ORIGINAL_MIX = 0.02f;
     private static final long DRIFT_LIMIT_MS = 420;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
@@ -67,6 +69,7 @@ final class GoldGermanDub implements AutoCloseable {
     private MediaPlayer narration;
     private List<GoldDubWave.Span> speech = Collections.emptyList();
     private boolean partial;
+    private List<Voice> germanVoices = Collections.emptyList();
     private boolean ready;
     private boolean seeking;
     private boolean mixed;
@@ -100,37 +103,36 @@ final class GoldGermanDub implements AutoCloseable {
 
     void start(final String url, final String mime, final boolean alreadyGerman) {
         try {
-            final String germanUrl = !alreadyGerman
-                    ? GoldCaptionLookahead.youtubeGermanUrl(url) : null;
-            if (germanUrl != null) {
-                request = GoldCaptionLookahead.load(germanUrl, mime, true, result -> {
-                    if (closed) {
-                        return;
-                    }
-                    if (result != null && result.hasText()) {
-                        initializeVoice(result, true);
-                    } else {
-                        loadOriginal(url, mime, false);
-                    }
-                });
-            } else {
-                loadOriginal(url, mime, alreadyGerman);
-            }
-        } catch (final RuntimeException failure) {
-            fail(R.string.gold_dub_track_missing);
-        }
-    }
-
-    private void loadOriginal(final String url, final String mime, final boolean german) {
-        try {
-            request = GoldCaptionLookahead.load(url, mime, result -> {
+            request = GoldCaptionLookahead.load(url, mime, original -> {
                 if (closed) {
                     return;
                 }
-                if (result == null || !result.hasText()) {
+                if (original == null || !original.hasText()) {
                     fail(R.string.gold_dub_track_missing);
-                } else {
-                    initializeVoice(result, german);
+                    return;
+                }
+                final String germanUrl = !alreadyGerman
+                        ? GoldCaptionLookahead.youtubeGermanUrl(url) : null;
+                if (germanUrl == null) {
+                    initializeVoice(original, alreadyGerman);
+                    return;
+                }
+                try {
+                    request = GoldCaptionLookahead.load(germanUrl, mime, true, translated -> {
+                        if (!closed) {
+                            final boolean german;
+                            try {
+                                german = translated != null && translated.hasText()
+                                        && translated.covers(original, durationMs);
+                            } catch (final RuntimeException unsupported) {
+                                initializeVoice(original, false);
+                                return;
+                            }
+                            initializeVoice(german ? translated : original, german);
+                        }
+                    });
+                } catch (final RuntimeException unsupported) {
+                    initializeVoice(original, false);
                 }
             });
         } catch (final RuntimeException failure) {
@@ -168,17 +170,21 @@ final class GoldGermanDub implements AutoCloseable {
         if (voices == null) {
             return false;
         }
-        final Voice german = voices.stream()
+        final Voice preferred = engine.getDefaultVoice();
+        germanVoices = voices.stream()
                 .filter(v -> "de".equals(v.getLocale().getLanguage()))
                 .filter(v -> !v.isNetworkConnectionRequired())
                 .filter(v -> v.getFeatures() == null || !v.getFeatures().contains(
                         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
-                .max(Comparator.comparingInt(Voice::getQuality)
+                .sorted(Comparator.comparing((Voice v) -> v.equals(preferred))
+                        .thenComparingInt(Voice::getQuality)
                         .thenComparing(v -> Locale.GERMANY.equals(v.getLocale()))
-                        .thenComparing(Voice::getName))
-                .orElse(null);
-        return german != null && engine.setVoice(german) == TextToSpeech.SUCCESS
-                && engine.setSpeechRate(1.12f) == TextToSpeech.SUCCESS
+                        .thenComparing(Voice::getName).reversed())
+                .limit(12)
+                .collect(Collectors.toList());
+        return !germanVoices.isEmpty()
+                && engine.setVoice(germanVoices.get(0)) == TextToSpeech.SUCCESS
+                && engine.setSpeechRate(1.04f) == TextToSpeech.SUCCESS
                 && engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
                     public void onStart(final String id) {
@@ -224,6 +230,7 @@ final class GoldGermanDub implements AutoCloseable {
             try (GoldDubWave wave = new GoldDubWave(trackFile, durationMs)) {
                 int skipped = 0;
                 int errors = 0;
+                final GoldDubSpeakers slots = GoldDubSpeakers.parse(null);
                 for (int i = 0; i < blocks.size(); i++) {
                     if (closed || Thread.currentThread().isInterrupted()) {
                         return;
@@ -241,8 +248,13 @@ final class GoldGermanDub implements AutoCloseable {
                     }
                     final long next = i + 1 < blocks.size() ? blocks.get(i + 1).fromMs
                             : durationMs;
-                    final long limit = Math.min(next, Math.min(durationMs, block.toMs + 900));
-                    if (!synthesize(engine, t, i + "-base", 1.12f)) {
+                    final long limit = Math.min(next, Math.min(durationMs, block.toMs + 1400));
+                    final Voice voiceForSpeaker = germanVoices.get(
+                            slots.slot(block.speaker, germanVoices.size()));
+                    if (engine.setVoice(voiceForSpeaker) != TextToSpeech.SUCCESS) {
+                        engine.setVoice(germanVoices.get(0));
+                    }
+                    if (!synthesize(engine, t, i + "-base", 1.04f)) {
                         if (++errors >= 3) {
                             throw new IOException("Repeated synthesis errors");
                         }
@@ -250,8 +262,11 @@ final class GoldGermanDub implements AutoCloseable {
                         continue;
                     }
                     errors = 0;
-                    boolean included = wave.add(phraseFile, block.fromMs, limit);
-                    if (!included && synthesize(engine, t, i + "-fast", 1.34f)) {
+                    boolean included = wave.add(phraseFile, block.fromMs, limit, 1.02);
+                    if (!included && synthesize(engine, t, i + "-fast", 1.27f)) {
+                        included = wave.add(phraseFile, block.fromMs, limit, 1.07);
+                    }
+                    if (!included && synthesize(engine, t, i + "-rescue", 1.43f)) {
                         included = wave.add(phraseFile, block.fromMs, limit);
                     }
                     if (!included) {
@@ -374,7 +389,10 @@ final class GoldGermanDub implements AutoCloseable {
                 restoreOriginal();
                 seek(position);
             } else {
-                if (!GoldDubWave.contains(speech, position)) {
+                final boolean englishQuiet = GoldDubWave.contains(speech, position)
+                        || GoldDubWave.contains(speech, position + 120)
+                        || GoldDubWave.contains(speech, Math.max(0, position - 180));
+                if (!englishQuiet) {
                     restoreOriginal();
                 } else if (!mixed || Math.abs(video.getVolume() - activeVolume) > 0.001f) {
                     originalVolume = video.getVolume();

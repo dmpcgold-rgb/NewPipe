@@ -15,8 +15,10 @@ import com.google.android.exoplayer2.util.MimeTypes;
 
 import org.schabi.newpipe.DownloaderImpl;
 import org.schabi.newpipe.player.GoldCaptionTimeline;
+import org.schabi.newpipe.player.GoldDubSpeakers;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -157,7 +159,9 @@ final class GoldCaptionLookahead {
                     entries.add(new GoldCaptionTimeline.Entry(output.getEventTime(count) / 1000,
                             ""));
                 }
-                return new GoldCaptionTimeline(entries);
+                return new GoldCaptionTimeline(entries, GoldDubSpeakers.parse(
+                        MimeTypes.TEXT_VTT.equals(mime)
+                                ? new String(bytes, StandardCharsets.UTF_8) : null));
             } finally {
                 output.release();
             }

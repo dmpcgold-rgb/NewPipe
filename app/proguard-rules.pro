@@ -95,6 +95,12 @@
 
 -keep class org.schabi.newpipe.player.GoldCaptionTimeline {
     java.util.List activeAt(long);
+    public java.util.List dubBlocks(long);
+    public boolean covers(org.schabi.newpipe.player.GoldCaptionTimeline, long);
+}
+
+-keepclassmembers class org.schabi.newpipe.player.GoldDubPlan$Block {
+    public java.lang.String speaker;
 }
 
 # Test the actual retained rolling presentation state in the signed APK.

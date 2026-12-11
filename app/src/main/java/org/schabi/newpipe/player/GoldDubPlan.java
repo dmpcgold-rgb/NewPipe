@@ -14,7 +14,7 @@ public final class GoldDubPlan {
     }
 
     static List<Block> compile(final List<GoldCaptionTimeline.Entry> entries,
-                               final long durationMs) {
+                               final long durationMs, final GoldDubSpeakers speakers) {
         final List<Block> output = new ArrayList<>();
         if (durationMs <= 0 || durationMs > MAX_DURATION_MS) {
             return output;
@@ -23,6 +23,7 @@ public final class GoldDubPlan {
         long from = 0;
         long to = 0;
         String previous = "";
+        String speaker = "";
         for (int i = 0; i < entries.size();) {
             final long time = entries.get(i).startMs;
             final StringBuilder visible = new StringBuilder();
@@ -44,10 +45,16 @@ public final class GoldDubPlan {
             final String source = visible.toString();
             if (source.isEmpty()) {
                 if (end - time > MAX_PAUSE_MS) {
-                    flush(output, phrase, from, to);
+                    flush(output, phrase, from, to, speaker);
                     previous = "";
                 }
                 continue;
+            }
+            final String who = speakers.at(time);
+            if (!speaker.equals(who)) {
+                flush(output, phrase, from, to, speaker);
+                previous = "";
+                speaker = who;
             }
             final String fresh = difference(previous, source);
             previous = source;
@@ -60,7 +67,7 @@ public final class GoldDubPlan {
             }
             if (phrase.length() > 0 && (time - to > MAX_PAUSE_MS
                     || time - from > MAX_PHRASE_MS || phrase.length() + fresh.length() > 260)) {
-                flush(output, phrase, from, to);
+                flush(output, phrase, from, to, speaker);
             }
             if (phrase.length() == 0) {
                 from = time;
@@ -71,10 +78,10 @@ public final class GoldDubPlan {
             to = end;
             if (phrase.length() >= 32 && fresh.matches("(?s).*[.!?][\"”’]?$")
                     && end - from > 1000) {
-                flush(output, phrase, from, to);
+                flush(output, phrase, from, to, speaker);
             }
         }
-        flush(output, phrase, from, to);
+        flush(output, phrase, from, to, speaker);
         if (output.size() > 3600) {
             throw new IllegalArgumentException("Dub has more than 3600 phrases");
         }
@@ -82,9 +89,9 @@ public final class GoldDubPlan {
     }
 
     private static void flush(final List<Block> output, final StringBuilder phrase,
-                              final long from, final long to) {
+                              final long from, final long to, final String speaker) {
         if (phrase.length() > 0 && to > from) {
-            output.add(new Block(from, to, phrase.toString()));
+            output.add(new Block(from, to, phrase.toString(), speaker));
         }
         phrase.setLength(0);
     }
@@ -125,11 +132,13 @@ public final class GoldDubPlan {
         public final long fromMs;
         public final long toMs;
         public final String text;
+        public final String speaker;
 
-        Block(final long fromMs, final long toMs, final String text) {
+        Block(final long fromMs, final long toMs, final String text, final String speaker) {
             this.fromMs = fromMs;
             this.toMs = toMs;
             this.text = text;
+            this.speaker = speaker;
         }
     }
 }

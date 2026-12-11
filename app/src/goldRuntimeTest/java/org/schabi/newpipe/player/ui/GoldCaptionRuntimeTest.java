@@ -44,6 +44,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             readableCaptionAtPortraitWidths();
             futureCaptionIsTranslatedBeforeItIsShown();
             providerCaptionsPreserveTimedLinesAndSilence();
+            sourceDialogueKeepsVoiceLabelsAndRejectsMissingTranslation();
             rollingCaptionsDoNotRetranslateTheirOverlap();
             retiredLinesDoNotReappearDuringPlayback();
             preparedNarrationIsPlayableAndKeepsItsTime();
@@ -57,7 +58,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
                     + "PASS: prepared narration is playable and timed in Android.\n"
                     + "PASS: local narration is excluded when YouTube offers German audio.\n"
-                    + "OK (9 tests)\n");
+                    + "PASS: explicit speaker cues preserved and incomplete German source "
+                    + "rejected.\n"
+                    + "OK (10 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -373,6 +376,25 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         invoke(controller, "resetPlayback");
         assertTrue("An explicit seek permits intentional replay",
                 Boolean.TRUE.equals(invoke(controller, "acceptSource", oldCue, 950L)));
+    }
+
+    private void sourceDialogueKeepsVoiceLabelsAndRejectsMissingTranslation() throws Exception {
+        final Class<?> reader = targetClass("org.schabi.newpipe.player.ui.GoldCaptionLookahead");
+        final Method decode = reader.getDeclaredMethod("decode", byte[].class, String.class);
+        decode.setAccessible(true);
+        final String first = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n<v Alex>First line\n\n";
+        final String second = "00:00:04.000 --> 00:00:05.500\n<v Chris>Second line\n";
+        final Object source = decode.invoke(null, (first + second).getBytes(StandardCharsets.UTF_8),
+                "text/vtt");
+        final Object partial = decode.invoke(null, first.getBytes(StandardCharsets.UTF_8),
+                "text/vtt");
+        assertTrue("German track with a missing passage must not replace the source",
+                Boolean.FALSE.equals(invoke(partial, "covers", source, 6500L)));
+        final List<?> blocks = (List<?>) invoke(source, "dubBlocks", 6500L);
+        assertTrue("Both speakers must remain distinct",
+                blocks.size() == 2 && "Alex".equals(blocks.get(0).getClass().getField("speaker")
+                    .get(blocks.get(0))) && "Chris".equals(blocks.get(1).getClass()
+                    .getField("speaker").get(blocks.get(1))));
     }
 
     private void preparedNarrationIsPlayableAndKeepsItsTime() throws Exception {

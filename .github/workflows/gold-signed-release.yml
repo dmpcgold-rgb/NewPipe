@@ -83,15 +83,18 @@ jobs:
             app/src/test/java/org/schabi/newpipe/player/GoldNetworkQualityTest.java \
             app/src/main/java/org/schabi/newpipe/player/GoldCaptionTimeline.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubPlan.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubSpeakers.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubWave.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubEligibility.java \
             app/src/test/java/org/schabi/newpipe/player/GoldDubPlanTest.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubSpeakersTest.java \
             app/src/test/java/org/schabi/newpipe/player/GoldDubEligibilityTest.java
           java -cp "$test_dir/classes:$deps" org.junit.runner.JUnitCore \
             org.schabi.newpipe.player.GoldNetworkQualityTest \
             org.schabi.newpipe.player.GoldCaptionSequenceTest \
             org.schabi.newpipe.player.GoldCaptionLanguageTest \
             org.schabi.newpipe.player.GoldDubPlanTest \
+            org.schabi.newpipe.player.GoldDubSpeakersTest \
             org.schabi.newpipe.player.GoldDubEligibilityTest
       - name: Build signed Gold release APK
         run: ./gradlew :app:assembleRelease -DpackageSuffix=.gold --stacktrace

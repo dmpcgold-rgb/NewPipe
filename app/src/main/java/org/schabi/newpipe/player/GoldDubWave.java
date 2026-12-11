@@ -68,6 +68,11 @@ public final class GoldDubWave implements Closeable {
      * Return false for a phrase that would need excessive compression.
      */
     public boolean add(final File wav, final long startMs, final long limitMs) throws IOException {
+        return add(wav, startMs, limitMs, 1.24);
+    }
+
+    public boolean add(final File wav, final long startMs, final long limitMs,
+                       final double maxCompression) throws IOException {
         try (RandomAccessFile in = new RandomAccessFile(wav, "r")) {
             if (in.readInt() != 0x52494646 || Integer.reverseBytes(in.readInt()) < 36
                     || in.readInt() != 0x57415645) {
@@ -117,7 +122,7 @@ public final class GoldDubWave implements Closeable {
             final long limit = Math.min(durationMs, limitMs) * RATE / 1000;
             final int count = (int) Math.min(normalCount, limit - destination);
             if (count <= 0 || destination - source > RATE * 2
-                    || normalCount > count * 1.24) {
+                    || normalCount > count * maxCompression) {
                 return false;
             }
             final byte[] pcm = new byte[count * 2];
