@@ -67,6 +67,8 @@
     <init>(...);
     void prepare();
     void render(...);
+    void setLookahead(...);
+    boolean hasPreparedText(java.lang.String);
     void close();
 }
 
@@ -82,4 +84,8 @@
 -keep class org.schabi.newpipe.player.ui.GoldCaptionDisplay {
     static void apply(...);
     static com.google.android.exoplayer2.text.Cue translatedCue(java.lang.String);
+}
+
+-keep class org.schabi.newpipe.player.ui.GoldCaptionLookahead {
+    static *** decode(byte[], java.lang.String);
 }

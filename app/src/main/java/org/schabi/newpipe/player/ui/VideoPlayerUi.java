@@ -543,6 +543,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                                  final int duration,
                                  final int bufferPercent) {
 
+        if (goldCaptionTranslator != null && goldEnglishSelected) {
+            goldCaptionTranslator.updatePosition(currentProgress);
+        }
         if (duration != binding.playbackSeekBar.getMax()) {
             setVideoDurationToControls(duration);
         }
@@ -1311,7 +1314,18 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .setRendererDisabled(index, false));
         // Track selection may not emit another event when English was already selected.
         onTextTracksChanged(player.getExoPlayer().getCurrentTracks());
-        goldCaptionTranslator.prepare();
+        final GoldCaptionTranslator currentTranslator = goldCaptionTranslator;
+        if (info.get().getSubtitles() != null) {
+            info.get().getSubtitles().stream().filter(caption -> caption.isUrl()
+                    && caption.getFormat() != null && caption.getContent().startsWith("https://")
+                    && GoldCaptionLookahead.supports(caption.getFormat().getMimeType())
+                    && GoldCaptionLanguage.matches(
+                            PlayerHelper.captionLanguageOf(context, caption), englishCaption))
+                    .findFirst().ifPresent(caption -> currentTranslator.preload(caption.getContent(),
+                            caption.getFormat().getMimeType(),
+                            player.getExoPlayer().getCurrentPosition()));
+        }
+        currentTranslator.prepare();
         if (goldEnglishSelected) {
             onCues(player.getExoPlayer().getCurrentCues().cues);
         }
@@ -1605,6 +1619,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 GoldCaptionDisplay.apply(binding.subtitleView, PlayerHelper.getCaptionScale(context),
                         this instanceof PopupPlayerUi);
                 goldCaptionStyleActive = true;
+            }
+            if (!player.exoPlayerIsNull()) {
+                goldCaptionTranslator.updatePosition(player.getExoPlayer().getCurrentPosition());
             }
             goldCaptionTranslator.render(cues);
         } else {

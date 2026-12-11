@@ -15,6 +15,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.function.Consumer;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -38,10 +39,12 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             missingTranslatorDoesNotCrashAndPreservesEnglish();
             signedAppDownloadsModelAndTranslatesRealCue();
             readableCaptionAtPortraitWidths();
+            futureCaptionIsTranslatedBeforeItIsShown();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
-                    + "OK (3 tests)\n");
+                    + "PASS: timed subtitle pre-translated without displaying it early.\n"
+                    + "OK (4 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -200,6 +203,55 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                 throw new IllegalStateException("Testing the real translated subtitle view", failure);
             }
         });
+    }
+
+    private void futureCaptionIsTranslatedBeforeItIsShown() throws Exception {
+        final String ttml = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div>"
+                + "<p begin=\"00:00:05.000\" end=\"00:00:07.000\">Good morning.</p>"
+                + "</div></body></tt>";
+        final Class<?> reader = targetClass(
+                "org.schabi.newpipe.player.ui.GoldCaptionLookahead");
+        final Method decode = reader.getDeclaredMethod("decode", byte[].class, String.class);
+        decode.setAccessible(true);
+        final Object timeline = decode.invoke(null, ttml.getBytes(StandardCharsets.UTF_8),
+                "application/ttml+xml");
+        final CountDownLatch ready = new CountDownLatch(1);
+        final AtomicBoolean failed = new AtomicBoolean();
+        final AtomicBoolean prepared = new AtomicBoolean();
+        final AtomicReference<String> rendered = new AtomicReference<>("");
+        final AtomicReference<Object> holder = new AtomicReference<>();
+        runOnMainSync(() -> {
+            final Object tested = controller(false, rendered::set, ready::countDown, () -> {
+                failed.set(true);
+                ready.countDown();
+            });
+            holder.set(tested);
+            invoke(tested, "setLookahead", timeline, 0L);
+            invoke(tested, "prepare");
+        });
+        try {
+            assertTrue("Read-ahead translator not ready", ready.await(30, TimeUnit.SECONDS));
+            assertTrue("Read-ahead translation failed", !failed.get());
+            final long deadline = android.os.SystemClock.elapsedRealtime() + 10_000;
+            do {
+                runOnMainSync(() -> prepared.set((Boolean) invoke(holder.get(),
+                        "hasPreparedText", "Good morning.")));
+                if (!prepared.get()) {
+                    Thread.sleep(25);
+                }
+            } while (!prepared.get() && android.os.SystemClock.elapsedRealtime() < deadline);
+            assertTrue("Future timed cue was not cached before playback", prepared.get());
+            runOnMainSync(() -> {
+                assertTrue("Future caption appeared early", rendered.get().isEmpty());
+                invoke(holder.get(), "render", Collections.singletonList(cue()));
+                assertTrue("German cue did not appear in the same render call",
+                        rendered.get().toLowerCase(Locale.ROOT).contains("morgen"));
+                invoke(holder.get(), "render", Collections.emptyList());
+                assertTrue("Subtitle stayed visible after its cue ended", rendered.get().isEmpty());
+            });
+        } finally {
+            runOnMainSync(() -> invoke(holder.get(), "close"));
+        }
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {

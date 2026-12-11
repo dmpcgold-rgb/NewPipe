@@ -17,6 +17,7 @@ import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
 
 import org.schabi.newpipe.player.GoldCaptionSequence;
+import org.schabi.newpipe.player.GoldCaptionTimeline;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +27,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+
+import okhttp3.Call;
 
 /** Translates player cues on device. No caption text is sent to a translation endpoint. */
 final class GoldCaptionTranslator implements AutoCloseable {
@@ -44,6 +47,11 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private boolean ready;
     private boolean closed;
     private boolean working;
+    private long positionMs;
+    @Nullable
+    private GoldCaptionTimeline lookahead;
+    @Nullable
+    private Call lookaheadCall;
     private List<Cue> latest = Collections.emptyList();
 
     private static synchronized Translator openTranslator(@NonNull final Context context) {
@@ -87,6 +95,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
                     ready = true;
                     readyCallback.run();
                     translateLatest();
+                    warmNext();
                 }
             }).addOnFailureListener(this::fail);
         } catch (final RuntimeException | LinkageError failure) {
@@ -115,10 +124,109 @@ final class GoldCaptionTranslator implements AutoCloseable {
         latest = new ArrayList<>(cues);
         sequence.advance();
 
-        // Preserve the original content when model download is pending, and avoid displaying
-        // earlier German text under a new cue during a slow translation.
-        show.accept(isReady() ? Collections.emptyList() : latest);
-        translateLatest();
+        final List<Cue> cached = cachedCues();
+        show.accept(cached == null ? latest : cached);
+        if (cached == null) {
+            translateLatest();
+        }
+        warmNext();
+    }
+
+    void preload(final String url, final String mime, final long currentPositionMs) {
+        positionMs = currentPositionMs;
+        if (!closed && lookaheadCall == null && GoldCaptionLookahead.supports(mime)) {
+            try {
+                lookaheadCall = GoldCaptionLookahead.load(url, mime, timeline -> {
+                    if (!closed) {
+                        setLookahead(timeline, positionMs);
+                    }
+                });
+            } catch (final RuntimeException failure) {
+                // The selected original track still works without read-ahead.
+                Log.d(TAG, "Caption read-ahead unavailable");
+            }
+        }
+    }
+
+    void updatePosition(final long currentPositionMs) {
+        positionMs = currentPositionMs;
+        warmNext();
+    }
+
+    boolean hasPreparedText(final String text) {
+        return cache.get(text) != null;
+    }
+
+    void setLookahead(final GoldCaptionTimeline timeline, final long currentPositionMs) {
+        lookahead = timeline;
+        updatePosition(currentPositionMs);
+    }
+
+    @Nullable
+    private List<Cue> cachedCues() {
+        if (!isReady() || latest.isEmpty()) {
+            return latest;
+        }
+        final List<Cue> output = new ArrayList<>();
+        for (final Cue cue : latest) {
+            final String source = cue.text == null ? "" : cue.text.toString();
+            if (source.isBlank() || source.length() > MAX_TEXT_LENGTH) {
+                output.add(cue);
+            } else if (cache.containsKey(source)) {
+                final String text = cache.get(source);
+                output.add(text == null ? cue : GoldCaptionDisplay.translatedCue(text));
+            } else {
+                return null;
+            }
+        }
+        return output;
+    }
+
+    private void remember(final String source, @Nullable final String translated) {
+        if (source.isBlank() || source.length() > MAX_TEXT_LENGTH) {
+            return;
+        }
+        if (!cache.containsKey(source) && cache.size() >= CACHE_SIZE) {
+            cache.remove(cache.keySet().iterator().next());
+        }
+        cache.put(source, translated == null || translated.isBlank() ? null : translated);
+    }
+
+    private void warmNext() {
+        if (!isReady() || working || translator == null || lookahead == null) {
+            return;
+        }
+        if (cachedCues() == null) {
+            translateLatest();
+            return;
+        }
+        final String text = lookahead.next(positionMs, cache::containsKey);
+        if (text == null) {
+            return;
+        }
+        try {
+            working = true;
+            translator.translate(text).addOnCompleteListener(result -> {
+                working = false;
+                if (!closed) {
+                    remember(text, result.isSuccessful() ? result.getResult() : null);
+                    final List<Cue> cached = cachedCues();
+                    if (cached != null) {
+                        if (latest.stream().anyMatch(cue -> cue.text != null
+                                && text.contentEquals(cue.text))) {
+                            show.accept(cached);
+                        }
+                    } else {
+                        translateLatest();
+                    }
+                    warmNext();
+                }
+            });
+        } catch (final RuntimeException | LinkageError failure) {
+            working = false;
+            lookahead = null;
+            Log.d(TAG, "Pre-translation unavailable");
+        }
     }
 
     private void translateLatest() {
@@ -158,20 +266,24 @@ final class GoldCaptionTranslator implements AutoCloseable {
                 final String text = translation.isSuccessful() ? translation.getResult() : null;
                 final Cue cue = cues.get(i);
                 if (text != null && !text.isBlank()) {
-                    if (cache.size() >= CACHE_SIZE) {
-                        cache.remove(cache.keySet().iterator().next());
-                    }
-                    cache.put(sourceTexts.get(i), text);
+                    remember(sourceTexts.get(i), text);
                     output.add(GoldCaptionDisplay.translatedCue(text));
                 } else {
+                    remember(sourceTexts.get(i), null);
                     output.add(cue);
                 }
             }
             if (sequence.isCurrent(ticket)) {
                 show.accept(output);
             } else {
-                translateLatest();
+                final List<Cue> cached = cachedCues();
+                if (cached == null) {
+                    translateLatest();
+                } else {
+                    show.accept(cached);
+                }
             }
+            warmNext();
         });
     }
 
@@ -181,6 +293,11 @@ final class GoldCaptionTranslator implements AutoCloseable {
             closed = true;
             sequence.advance();
             cache.clear();
+            lookahead = null;
+            if (lookaheadCall != null) {
+                lookaheadCall.cancel();
+                lookaheadCall = null;
+            }
             final Translator active = translator;
             translator = null;
             if (active != null) {
