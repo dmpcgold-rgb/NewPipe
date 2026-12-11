@@ -1016,4 +1016,12 @@
     <string name="gold_dub_storage_failed">Tonspur konnte nicht gespeichert werden. Freien Speicher prüfen.</string>
     <string name="gold_dub_timing_failed">Die deutsche Stimme passt nicht in die verfügbaren Sprechpausen.</string>
     <string name="gold_dub_playback_failed">Deutsche Tonspur konnte nicht abgespielt werden. Der Originalton bleibt an.</string>
+    <string name="gold_dub_voices">Deutsche Stimmen auswählen</string>
+    <string name="gold_dub_voice_explainer">Hör die installierten Stimmen an und wähle für jede markierte Person eine passende aus.</string>
+    <string name="gold_dub_voice_unmarked">Die Untertitel nennen keine Sprecher. Eine Stimme gilt daher für alle.</string>
+    <string name="gold_dub_voice_all">Alle Dialoge</string>
+    <string name="gold_dub_voice_option">Stimme %1$d</string>
+    <string name="gold_dub_voice_preview">Anhören</string>
+    <string name="gold_dub_voice_sample">Hallo. So klingt diese deutsche Stimme im Video.</string>
+    <string name="gold_dub_voice_apply">Deutsche Tonspur vorbereiten</string>
 </resources>

@@ -138,6 +138,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     private static final int POPUP_MENU_ID_QUALITY = 69;
     private static final int POPUP_MENU_ID_AUDIO_TRACK = 70;
     private static final int GOLD_DUB_MENU_ITEM = -730;
+    private static final int GOLD_DUB_VOICES_MENU_ITEM = -731;
     private static final int POPUP_MENU_ID_PLAYBACK_SPEED = 79;
     private static final int POPUP_MENU_ID_CAPTION = 89;
 
@@ -1243,6 +1244,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, GOLD_DUB_MENU_ITEM,
                     Menu.NONE, goldGermanDub == null ? R.string.gold_dub_prepare
                             : R.string.gold_dub_original);
+            audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, GOLD_DUB_VOICES_MENU_ITEM,
+                    Menu.NONE, R.string.gold_dub_voices);
         }
 
         // Include audio embedded in a combined video stream. Otherwise a separate auto-dub
@@ -1565,11 +1568,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
     }
 
-    private void toggleGoldDub() {
+    private void toggleGoldDub(final boolean chooseVoices) {
         if (goldGermanDub != null) {
             stopGoldDub();
             buildAudioTrackMenu();
-            return;
+            if (!chooseVoices) {
+                return;
+            }
         }
         final Optional<SubtitlesStream> source = findGoldDubSubtitle();
         final Optional<StreamInfo> info = player.getCurrentStreamInfo();
@@ -1594,7 +1599,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             Toast.makeText(context, R.string.gold_dub_preparing, Toast.LENGTH_LONG).show();
             buildAudioTrackMenu();
             goldGermanDub.start(subtitle.getContent(), subtitle.getFormat().getMimeType(),
-                    "de".equals(subtitle.getLocale().getLanguage()));
+                    "de".equals(subtitle.getLocale().getLanguage()),
+                    chooseVoices ? binding.audioTrackTextView : null);
         } catch (final IOException | RuntimeException failure) {
             stopGoldDub();
             buildAudioTrackMenu();
@@ -1604,8 +1610,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     private void onAudioTrackItemClick(@NonNull final MenuItem menuItem) {
         final int menuItemIndex = menuItem.getItemId();
-        if (menuItemIndex == GOLD_DUB_MENU_ITEM) {
-            toggleGoldDub();
+        if (menuItemIndex == GOLD_DUB_MENU_ITEM || menuItemIndex == GOLD_DUB_VOICES_MENU_ITEM) {
+            toggleGoldDub(menuItemIndex == GOLD_DUB_VOICES_MENU_ITEM);
             return;
         }
         if (goldGermanDub != null) {

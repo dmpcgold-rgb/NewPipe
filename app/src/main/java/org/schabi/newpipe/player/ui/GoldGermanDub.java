@@ -1,6 +1,18 @@
 package org.schabi.newpipe.player.ui;
 
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
@@ -29,7 +41,10 @@ import org.schabi.newpipe.player.GoldDubWave;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -70,6 +85,9 @@ final class GoldGermanDub implements AutoCloseable {
     private List<GoldDubWave.Span> speech = Collections.emptyList();
     private boolean partial;
     private List<Voice> germanVoices = Collections.emptyList();
+    @Nullable
+    private PopupWindow voicePicker;
+    private Map<String, Integer> chosenVoices = Collections.emptyMap();
     private boolean ready;
     private boolean seeking;
     private boolean mixed;
@@ -102,6 +120,11 @@ final class GoldGermanDub implements AutoCloseable {
     }
 
     void start(final String url, final String mime, final boolean alreadyGerman) {
+        start(url, mime, alreadyGerman, null);
+    }
+
+    void start(final String url, final String mime, final boolean alreadyGerman,
+               @Nullable final View anchor) {
         try {
             request = GoldCaptionLookahead.load(url, mime, original -> {
                 if (closed) {
@@ -114,7 +137,7 @@ final class GoldGermanDub implements AutoCloseable {
                 final String germanUrl = !alreadyGerman
                         ? GoldCaptionLookahead.youtubeGermanUrl(url) : null;
                 if (germanUrl == null) {
-                    initializeVoice(original, alreadyGerman);
+                    initializeVoice(original, alreadyGerman, anchor);
                     return;
                 }
                 try {
@@ -125,14 +148,14 @@ final class GoldGermanDub implements AutoCloseable {
                                 german = translated != null && translated.hasText()
                                         && translated.covers(original, durationMs);
                             } catch (final RuntimeException unsupported) {
-                                initializeVoice(original, false);
+                                initializeVoice(original, false, anchor);
                                 return;
                             }
-                            initializeVoice(german ? translated : original, german);
+                            initializeVoice(german ? translated : original, german, anchor);
                         }
                     });
                 } catch (final RuntimeException unsupported) {
-                    initializeVoice(original, false);
+                    initializeVoice(original, false, anchor);
                 }
             });
         } catch (final RuntimeException failure) {
@@ -140,7 +163,8 @@ final class GoldGermanDub implements AutoCloseable {
         }
     }
 
-    private void initializeVoice(final GoldCaptionTimeline timeline, final boolean german) {
+    private void initializeVoice(final GoldCaptionTimeline timeline, final boolean german,
+                                 @Nullable final View anchor) {
         try {
             main.postDelayed(initTimeout, 10000);
             voice = new TextToSpeech(context, code -> main.post(() -> {
@@ -154,8 +178,11 @@ final class GoldGermanDub implements AutoCloseable {
                         fail(R.string.gold_dub_voice_missing);
                         return;
                     }
-                    worker = new Thread(() -> createTrack(timeline, german, engine), "GoldDub");
-                    worker.start();
+                    if (anchor != null && anchor.isAttachedToWindow()) {
+                        showVoicePicker(anchor, timeline, german, engine);
+                    } else {
+                        launchTrack(timeline, german, engine);
+                    }
                 } catch (final RuntimeException failure) {
                     fail(R.string.gold_dub_voice_missing);
                 }
@@ -163,6 +190,119 @@ final class GoldGermanDub implements AutoCloseable {
         } catch (final RuntimeException failure) {
             fail(R.string.gold_dub_voice_missing);
         }
+    }
+
+    private void launchTrack(final GoldCaptionTimeline timeline, final boolean german,
+                             final TextToSpeech engine) {
+        if (closed) {
+            return;
+        }
+        worker = new Thread(() -> createTrack(timeline, german, engine), "GoldDub");
+        worker.start();
+    }
+
+    private void showVoicePicker(final View anchor, final GoldCaptionTimeline timeline,
+                                 final boolean german, final TextToSpeech engine) {
+        final Context ui = anchor.getContext();
+        final Map<String, String> samples = new LinkedHashMap<>();
+        for (final GoldDubPlan.Block block : timeline.dubBlocks(durationMs)) {
+            if (samples.size() < 12 && !block.speaker.isEmpty()) {
+                samples.putIfAbsent(block.speaker, block.text);
+            }
+        }
+        if (samples.isEmpty()) {
+            samples.put("", "");
+        }
+        final ScrollView scroll = new ScrollView(ui);
+        final LinearLayout rows = new LinearLayout(ui);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        final int padding = Math.round(16 * ui.getResources().getDisplayMetrics().density);
+        rows.setPadding(padding, padding, padding, padding);
+        scroll.addView(rows);
+        final TextView title = new TextView(ui);
+        title.setText(R.string.gold_dub_voices);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20);
+        rows.addView(title);
+        final TextView help = new TextView(ui);
+        help.setText(samples.containsKey("") ? R.string.gold_dub_voice_unmarked
+                : R.string.gold_dub_voice_explainer);
+        help.setTextColor(Color.WHITE);
+        rows.addView(help);
+        final List<String> options = new ArrayList<>();
+        for (int i = 0; i < germanVoices.size(); i++) {
+            options.add(ui.getString(R.string.gold_dub_voice_option, i + 1));
+        }
+        final Map<String, Spinner> controls = new LinkedHashMap<>();
+        int previous = 0;
+        for (final String speaker : samples.keySet()) {
+            final TextView label = new TextView(ui);
+            label.setText(speaker.isEmpty() ? ui.getString(R.string.gold_dub_voice_all) : speaker);
+            label.setTextColor(Color.WHITE);
+            rows.addView(label);
+            final LinearLayout row = new LinearLayout(ui);
+            final Spinner spinner = new Spinner(ui);
+            spinner.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            final ArrayAdapter<String> adapter = new ArrayAdapter<String>(ui,
+                    android.R.layout.simple_spinner_item, options) {
+                @NonNull
+                @Override
+                public View getView(final int position, @Nullable final View recycled,
+                                    @NonNull final ViewGroup parent) {
+                    final View view = super.getView(position, recycled, parent);
+                    ((TextView) view).setTextColor(Color.WHITE);
+                    return view;
+                }
+            };
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            spinner.setAdapter(adapter);
+            spinner.setSelection(previous++ % options.size());
+            row.addView(spinner, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            final Button preview = new Button(ui);
+            preview.setText(R.string.gold_dub_voice_preview);
+            preview.setOnClickListener(v -> {
+                engine.stop();
+                engine.setPitch(1f);
+                engine.setSpeechRate(1f);
+                if (engine.setVoice(germanVoices.get(spinner.getSelectedItemPosition()))
+                        == TextToSpeech.SUCCESS) {
+                    engine.speak(ui.getString(R.string.gold_dub_voice_sample),
+                            TextToSpeech.QUEUE_FLUSH, new Bundle(), "voice-preview");
+                }
+            });
+            row.addView(preview);
+            rows.addView(row);
+            controls.put(speaker, spinner);
+        }
+        final Button apply = new Button(ui);
+        apply.setText(R.string.gold_dub_voice_apply);
+        rows.addView(apply);
+        final int screenWidth = anchor.getRootView().getWidth();
+        final int screenHeight = anchor.getRootView().getHeight();
+        final PopupWindow window = new PopupWindow(scroll, Math.max(padding * 12,
+                Math.min(padding * 26, screenWidth - 2 * padding)),
+                Math.min(screenHeight * 4 / 5, padding * 36), true);
+        window.setBackgroundDrawable(new ColorDrawable(0xff171717));
+        window.setElevation(padding);
+        window.setOutsideTouchable(true);
+        voicePicker = window;
+        window.setOnDismissListener(() -> {
+            voicePicker = null;
+            if (!closed && worker == null) {
+                onStopped.run();
+            }
+        });
+        apply.setOnClickListener(v -> {
+            final Map<String, Integer> selection = new LinkedHashMap<>();
+            controls.forEach((name, spinner) -> selection.put(name,
+                    spinner.getSelectedItemPosition()));
+            chosenVoices = selection;
+            engine.stop();
+            launchTrack(timeline, german, engine);
+            window.dismiss();
+        });
+        window.showAtLocation(anchor, Gravity.CENTER, 0, 0);
     }
 
     private boolean configureVoice(final TextToSpeech engine) {
@@ -249,12 +389,13 @@ final class GoldGermanDub implements AutoCloseable {
                     final long next = i + 1 < blocks.size() ? blocks.get(i + 1).fromMs
                             : durationMs;
                     final long limit = Math.min(next, Math.min(durationMs, block.toMs + 1400));
-                    final Voice voiceForSpeaker = germanVoices.get(
-                            slots.slot(block.speaker, germanVoices.size()));
+                    final int automatic = slots.slot(block.speaker, germanVoices.size());
+                    final int index = chosenVoices.getOrDefault(block.speaker, automatic);
+                    final Voice voiceForSpeaker = germanVoices.get(index);
                     if (engine.setVoice(voiceForSpeaker) != TextToSpeech.SUCCESS) {
                         engine.setVoice(germanVoices.get(0));
                     }
-                    if (!synthesize(engine, t, i + "-base", 1.04f)) {
+                    if (!synthesize(engine, t, i + "-base", 1f)) {
                         if (++errors >= 3) {
                             throw new IOException("Repeated synthesis errors");
                         }
@@ -263,6 +404,9 @@ final class GoldGermanDub implements AutoCloseable {
                     }
                     errors = 0;
                     boolean included = wave.add(phraseFile, block.fromMs, limit, 1.02);
+                    if (!included && synthesize(engine, t, i + "-moderate", 1.13f)) {
+                        included = wave.add(phraseFile, block.fromMs, limit, 1.03);
+                    }
                     if (!included && synthesize(engine, t, i + "-fast", 1.27f)) {
                         included = wave.add(phraseFile, block.fromMs, limit, 1.07);
                     }
@@ -445,6 +589,9 @@ final class GoldGermanDub implements AutoCloseable {
         closed = true;
         ready = false;
         main.removeCallbacksAndMessages(null);
+        if (voicePicker != null) {
+            voicePicker.dismiss();
+        }
         if (request != null) {
             request.cancel();
         }

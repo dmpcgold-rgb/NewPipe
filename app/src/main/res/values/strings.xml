@@ -1100,4 +1100,12 @@
     <string name="gold_dub_storage_failed">Could not save narration. Check available storage.</string>
     <string name="gold_dub_timing_failed">The German voice does not fit the available speech windows.</string>
     <string name="gold_dub_playback_failed">Could not play the German narration. Original audio remains on.</string>
+    <string name="gold_dub_voices">German voices: choose and preview</string>
+    <string name="gold_dub_voice_explainer">Choose an installed German voice for each labeled speaker.</string>
+    <string name="gold_dub_voice_unmarked">No speaker labels in these subtitles. One voice is used for all speech.</string>
+    <string name="gold_dub_voice_all">All dialogue</string>
+    <string name="gold_dub_voice_option">Voice %1$d</string>
+    <string name="gold_dub_voice_preview">Preview</string>
+    <string name="gold_dub_voice_sample">Hallo. So klingt diese deutsche Stimme im Video.</string>
+    <string name="gold_dub_voice_apply">Prepare German audio</string>
 </resources>
