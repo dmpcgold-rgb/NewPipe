@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.HttpUrl;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
@@ -42,35 +43,59 @@ final class GoldCaptionLookahead {
         return MimeTypes.APPLICATION_TTML.equals(mime) || MimeTypes.TEXT_VTT.equals(mime);
     }
 
+    static String youtubeGermanUrl(final String sourceUrl) {
+        final HttpUrl url = HttpUrl.parse(sourceUrl);
+        if (url == null || !url.isHttps() || !url.host().equals("www.youtube.com")
+                || url.port() != 443 || !url.username().isEmpty() || !url.password().isEmpty()
+                || !url.encodedPath().equals("/api/timedtext")
+                || url.queryParameter("v") == null || url.queryParameter("lang") == null) {
+            return null;
+        }
+        return url.newBuilder().setQueryParameter("tlang", "de").fragment(null).build().toString();
+    }
+
     static Call load(final String url, final String mime,
                      final Consumer<GoldCaptionTimeline> deliver) {
+        return load(url, mime, false, deliver);
+    }
+
+    static Call load(final String url, final String mime, final boolean provider,
+                     final Consumer<GoldCaptionTimeline> deliver) {
         final Handler main = new Handler(Looper.getMainLooper());
-        final Call call = DownloaderImpl.getInstance().getClient().newBuilder()
-                .callTimeout(10, TimeUnit.SECONDS).build().newCall(new Request.Builder()
-                        .url(url).header("User-Agent", DownloaderImpl.USER_AGENT).build());
+        final okhttp3.OkHttpClient.Builder client = DownloaderImpl.getInstance().getClient()
+                .newBuilder().callTimeout(provider ? 5 : 10, TimeUnit.SECONDS);
+        if (provider) {
+            client.followRedirects(false).followSslRedirects(false);
+        }
+        final Call call = client.build().newCall(new Request.Builder()
+                .url(url).header("User-Agent", DownloaderImpl.USER_AGENT).build());
         call.enqueue(new Callback() {
             @Override
             public void onFailure(final Call failed, final IOException error) {
-                // Optional optimization. The player's original cue path remains active.
+                dispatch(failed, null);
+            }
+
+            private void dispatch(final Call active, final GoldCaptionTimeline timeline) {
+                main.post(() -> {
+                    if (!active.isCanceled()) {
+                        deliver.accept(timeline);
+                    }
+                });
             }
 
             @Override
             public void onResponse(final Call active, final Response response) {
+                GoldCaptionTimeline timeline = null;
                 try (Response ignored = response) {
                     final ResponseBody body = response.body();
                     if (response.isSuccessful() && body != null
                             && body.contentLength() <= MAX_BYTES && !active.isCanceled()) {
-                        final GoldCaptionTimeline timeline = decode(readBounded(body.byteStream()),
-                                mime);
-                        main.post(() -> {
-                            if (!active.isCanceled()) {
-                                deliver.accept(timeline);
-                            }
-                        });
+                        timeline = decode(readBounded(body.byteStream()), mime);
                     }
                 } catch (final IOException | SubtitleDecoderException | RuntimeException ignored) {
                     // Unsupported or unavailable subtitles must never block playback.
                 }
+                dispatch(active, timeline);
             }
         });
         return call;
@@ -120,12 +145,17 @@ final class GoldCaptionLookahead {
                 final int count = Math.min(output.getEventTimeCount(), MAX_EVENTS);
                 for (int i = 0; i < count; i++) {
                     final long startUs = output.getEventTime(i);
+                    entries.add(new GoldCaptionTimeline.Entry(startUs / 1000, ""));
                     for (final Cue cue : output.getCues(startUs)) {
                         if (cue.text != null && cue.text.length() <= 1000) {
                             entries.add(new GoldCaptionTimeline.Entry(startUs / 1000,
                                     cue.text.toString()));
                         }
                     }
+                }
+                if (count < output.getEventTimeCount()) {
+                    entries.add(new GoldCaptionTimeline.Entry(output.getEventTime(count) / 1000,
+                            ""));
                 }
                 return new GoldCaptionTimeline(entries);
             } finally {

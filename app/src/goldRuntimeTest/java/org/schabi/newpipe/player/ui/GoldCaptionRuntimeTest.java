@@ -40,11 +40,13 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             signedAppDownloadsModelAndTranslatesRealCue();
             readableCaptionAtPortraitWidths();
             futureCaptionIsTranslatedBeforeItIsShown();
+            providerCaptionsPreserveTimedLinesAndSilence();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
                     + "PASS: timed subtitle pre-translated without displaying it early.\n"
-                    + "OK (4 tests)\n");
+                    + "PASS: provider captions preserve timed lines and silence.\n"
+                    + "OK (5 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -252,6 +254,44 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         } finally {
             runOnMainSync(() -> invoke(holder.get(), "close"));
         }
+    }
+
+    private void providerCaptionsPreserveTimedLinesAndSilence() throws Exception {
+        final Class<?> reader = targetClass(
+                "org.schabi.newpipe.player.ui.GoldCaptionLookahead");
+        final Method url = reader.getDeclaredMethod("youtubeGermanUrl", String.class);
+        url.setAccessible(true);
+        final String result = (String) url.invoke(null,
+                "https://www.youtube.com/api/timedtext?v=test&lang=en&fmt=ttml");
+        assertTrue("German provider URL must keep the original caption parameters",
+                result != null && result.contains("lang=en&fmt=ttml&tlang=de"));
+        assertTrue("Look-alike host must not receive the request", url.invoke(null,
+                "https://www.youtube.com.example.org/api/timedtext?v=test&lang=en") == null);
+        final Method decode = reader.getDeclaredMethod("decode", byte[].class, String.class);
+        decode.setAccessible(true);
+        final String sample = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div>"
+                + "<p begin=\"00:00:02.000\" end=\"00:00:03.000\">So fing es an.</p>"
+                + "<p begin=\"00:00:03.000\" end=\"00:00:04.000\">So fing es an."
+                + "<br/>Dann ging es weiter.</p></div></body></tt>";
+        final Object timeline = decode.invoke(null, sample.getBytes(StandardCharsets.UTF_8),
+                "application/ttml+xml");
+        assertTrue("Provider placement before its event", ((List<?>) invoke(timeline,
+                "activeAt", 1999L)).isEmpty());
+        final List<?> shortLine = (List<?>) invoke(timeline, "activeAt", 2000L);
+        assertTrue("First stage shown exactly at its cue", shortLine.size() == 1
+                && "So fing es an.".equals(shortLine.get(0)));
+        final List<?> twoLines = (List<?>) invoke(timeline, "activeAt", 3000L);
+        assertTrue("Provider lines should not be reworded, flattened or displayed in advance",
+                twoLines.size() == 1 && "So fing es an.\nDann ging es weiter."
+                        .equals(twoLines.get(0)));
+        final Class<?> style = targetClass("org.schabi.newpipe.player.ui.GoldCaptionDisplay");
+        final Method format = style.getDeclaredMethod("providerCue", String.class);
+        format.setAccessible(true);
+        assertTrue("Player display must preserve the provider's line break",
+                twoLines.get(0).equals(textOf(Collections.singletonList(
+                        format.invoke(null, twoLines.get(0))))));
+        assertTrue("Provider text must disappear at the end", ((List<?>) invoke(timeline,
+                "activeAt", 4000L)).isEmpty());
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {

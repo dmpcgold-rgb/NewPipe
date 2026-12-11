@@ -1315,6 +1315,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         // Track selection may not emit another event when English was already selected.
         onTextTracksChanged(player.getExoPlayer().getCurrentTracks());
         final GoldCaptionTranslator currentTranslator = goldCaptionTranslator;
+        currentTranslator.setPlaybackClock(() -> !goldEnglishSelected || player.exoPlayerIsNull()
+                ? -1 : player.getExoPlayer().getCurrentPosition());
         if (info.get().getSubtitles() != null) {
             info.get().getSubtitles().stream().filter(caption -> caption.isUrl()
                     && caption.getFormat() != null && caption.getContent().startsWith("https://")
@@ -1644,6 +1646,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         setupSubtitleView(PlayerHelper.getCaptionScale(context));
         final CaptionStyleCompat captionStyle = PlayerHelper.getCaptionStyle(context);
         binding.subtitleView.setApplyEmbeddedStyles(captionStyle == CaptionStyleCompat.DEFAULT);
+        binding.subtitleView.setBottomPaddingFraction(0.08f);
         binding.subtitleView.setStyle(captionStyle);
     }
 

@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import okhttp3.Call;
@@ -48,6 +49,21 @@ final class GoldCaptionTranslator implements AutoCloseable {
     @Nullable
     private Translator translator;
     private final Map<String, String> cache = new LinkedHashMap<>();
+    @Nullable
+    private Call providerCall;
+    @Nullable
+    private GoldCaptionTimeline providerCaptions;
+    private List<String> shownProviderText;
+    private LongSupplier playbackClock = () -> positionMs;
+    private final Runnable providerTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!closed && providerCaptions != null) {
+                publishProvider(playbackClock.getAsLong());
+                main.postDelayed(this, 60);
+            }
+        }
+    };
     private boolean ready;
     private boolean closed;
     private boolean working;
@@ -87,7 +103,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     }
 
     void prepare() {
-        if (closed || translator != null) {
+        if (closed || translator != null || providerCall != null || providerCaptions != null) {
             return;
         }
         try {
@@ -125,6 +141,10 @@ final class GoldCaptionTranslator implements AutoCloseable {
         if (closed) {
             return;
         }
+        if (providerCaptions != null) {
+            publishProvider(playbackClock.getAsLong());
+            return;
+        }
         latest = new ArrayList<>(cues);
         sequence.advance();
 
@@ -144,12 +164,50 @@ final class GoldCaptionTranslator implements AutoCloseable {
         warmNext();
     }
 
+    void setPlaybackClock(final LongSupplier clock) {
+        playbackClock = clock;
+    }
+
+    private void publishProvider(final long timeMs) {
+        final GoldCaptionTimeline provider = providerCaptions;
+        if (provider == null || closed) {
+            return;
+        }
+        final List<String> text = provider.activeAt(timeMs);
+        if (!text.equals(shownProviderText)) {
+            shownProviderText = text;
+            show.accept(text.isEmpty() ? Collections.emptyList() : Collections.singletonList(
+                    GoldCaptionDisplay.providerCue(String.join("\n", text))));
+        }
+    }
+
     void preload(final String url, final String mime, final long currentPositionMs) {
         positionMs = currentPositionMs;
         if (!closed && lookaheadCall == null && GoldCaptionLookahead.supports(mime)) {
+            final String germanUrl = GoldCaptionLookahead.youtubeGermanUrl(url);
+            if (germanUrl != null) {
+                try {
+                    providerCall = GoldCaptionLookahead.load(germanUrl, mime, true, timed -> {
+                        if (closed) {
+                            return;
+                        }
+                        providerCall = null;
+                        if (timed != null && timed.hasText()) {
+                            providerCaptions = timed;
+                            ready = true;
+                            readyCallback.run();
+                            providerTick.run();
+                        } else {
+                            prepare();
+                        }
+                    });
+                } catch (final RuntimeException failure) {
+                    Log.d(TAG, "Provider captions unavailable");
+                }
+            }
             try {
                 lookaheadCall = GoldCaptionLookahead.load(url, mime, timeline -> {
-                    if (!closed) {
+                    if (!closed && timeline != null) {
                         setLookahead(timeline, positionMs);
                     }
                 });
@@ -162,7 +220,11 @@ final class GoldCaptionTranslator implements AutoCloseable {
 
     void updatePosition(final long currentPositionMs) {
         positionMs = currentPositionMs;
-        warmNext();
+        if (providerCaptions != null) {
+            publishProvider(currentPositionMs);
+        } else {
+            warmNext();
+        }
     }
 
     boolean hasPreparedText(final String text) {
@@ -311,6 +373,12 @@ final class GoldCaptionTranslator implements AutoCloseable {
             main.removeCallbacksAndMessages(null);
             cache.clear();
             lookahead = null;
+            providerCaptions = null;
+            shownProviderText = null;
+            if (providerCall != null) {
+                providerCall.cancel();
+                providerCall = null;
+            }
             if (lookaheadCall != null) {
                 lookaheadCall.cancel();
                 lookaheadCall = null;

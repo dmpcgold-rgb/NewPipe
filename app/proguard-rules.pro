@@ -84,8 +84,14 @@
 -keep class org.schabi.newpipe.player.ui.GoldCaptionDisplay {
     static void apply(...);
     static com.google.android.exoplayer2.text.Cue translatedCue(java.lang.String);
+    static com.google.android.exoplayer2.text.Cue providerCue(java.lang.String);
 }
 
 -keep class org.schabi.newpipe.player.ui.GoldCaptionLookahead {
     static *** decode(byte[], java.lang.String);
+    static java.lang.String youtubeGermanUrl(java.lang.String);
+}
+
+-keep class org.schabi.newpipe.player.GoldCaptionTimeline {
+    java.util.List activeAt(long);
 }

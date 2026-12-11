@@ -11,10 +11,12 @@ public final class GoldCaptionTimeline {
     private static final long RECENT_MS = 1_000;
     private static final int MAX_CANDIDATES = 32;
     private final List<Entry> entries;
+    private final boolean containsText;
 
     public GoldCaptionTimeline(final List<Entry> entries) {
         this.entries = new ArrayList<>(entries);
         this.entries.sort(Comparator.comparingLong(entry -> entry.startMs));
+        containsText = entries.stream().anyMatch(entry -> !entry.text.isBlank());
     }
 
     public String next(final long positionMs, final Predicate<String> alreadyHandled) {
@@ -39,6 +41,39 @@ public final class GoldCaptionTimeline {
             }
         }
         return null;
+    }
+
+    public boolean hasText() {
+        return containsText;
+    }
+
+    /** Active texts at a playback time, including explicit empty (end-of-cue) events. */
+    public List<String> activeAt(final long positionMs) {
+        int low = 0;
+        int high = entries.size();
+        while (low < high) {
+            final int mid = (low + high) >>> 1;
+            if (entries.get(mid).startMs <= positionMs) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        final List<String> result = new ArrayList<>();
+        if (low > 0) {
+            final long time = entries.get(low - 1).startMs;
+            int first = low - 1;
+            while (first > 0 && entries.get(first - 1).startMs == time) {
+                first--;
+            }
+            for (int i = first; i < low; i++) {
+                final String text = entries.get(i).text;
+                if (!text.isBlank()) {
+                    result.add(text);
+                }
+            }
+        }
+        return result;
     }
 
     public static final class Entry {

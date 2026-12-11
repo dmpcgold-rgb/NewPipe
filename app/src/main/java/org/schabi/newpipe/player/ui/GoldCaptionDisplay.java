@@ -12,7 +12,7 @@ import com.google.android.exoplayer2.ui.SubtitleView;
 /** Readable defaults for Gold's translated text, independent from the source cue layout. */
 final class GoldCaptionDisplay {
     private static final CaptionStyleCompat CONTRAST = new CaptionStyleCompat(
-            Color.WHITE, 0xEB000000, Color.TRANSPARENT,
+            Color.WHITE, 0xDE000000, Color.TRANSPARENT,
             CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK,
             Typeface.create("sans-serif", Typeface.NORMAL));
 
@@ -22,12 +22,12 @@ final class GoldCaptionDisplay {
     static void apply(final SubtitleView view, final float captionScale, final boolean popup) {
         view.setApplyEmbeddedStyles(false);
         view.setStyle(CONTRAST);
-        view.setBottomPaddingFraction(0.06f);
+        view.setBottomPaddingFraction(0.045f);
         if (popup) {
-            view.setFractionalTextSize(0.060f * captionScale);
+            view.setFractionalTextSize(0.056f * captionScale);
         } else {
             // The compact portrait player must not scale the font down with video height.
-            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * captionScale);
+            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * captionScale);
         }
     }
 
@@ -36,12 +36,17 @@ final class GoldCaptionDisplay {
     }
 
     static Cue translatedCue(final String text) {
+        return providerCue(normalizeText(text));
+    }
+
+    static Cue providerCue(final String text) {
+        // Keep the source's line breaks: auto-captions advance the bottom line as people speak.
         return new Cue.Builder()
-                .setText(normalizeText(text))
+                .setText(text)
                 .setTextAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setPosition(0.5f)
-                .setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
-                .setSize(0.80f)
+                .setPosition(0.19f)
+                .setPositionAnchor(Cue.ANCHOR_TYPE_START)
+                .setSize(0.75f)
                 .build();
     }
 }
