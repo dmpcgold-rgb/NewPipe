@@ -1671,6 +1671,13 @@ public final class Player implements PlaybackListener, Listener {
             return;
         }
 
+        if (discontinuityReason == DISCONTINUITY_REASON_SEEK
+                || discontinuityReason == DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                || (discontinuityReason == DISCONTINUITY_REASON_AUTO_TRANSITION
+                && oldPosition.mediaItemIndex == newPosition.mediaItemIndex)) {
+            UIs.call(ui -> ui.onCaptionSeek(newPosition.positionMs));
+        }
+
         // Refresh the playback if there is a transition to the next video
         final int newIndex = newPosition.mediaItemIndex;
         switch (discontinuityReason) {

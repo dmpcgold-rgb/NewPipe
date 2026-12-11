@@ -42,13 +42,15 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             futureCaptionIsTranslatedBeforeItIsShown();
             providerCaptionsPreserveTimedLinesAndSilence();
             rollingCaptionsDoNotRetranslateTheirOverlap();
+            retiredLinesDoNotReappearDuringPlayback();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
                     + "PASS: timed subtitle pre-translated without displaying it early.\n"
                     + "PASS: provider captions preserve timed lines and silence.\n"
                     + "PASS: local rolling caption emits only the fresh part.\n"
-                    + "OK (6 tests)\n");
+                    + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
+                    + "OK (7 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -336,6 +338,34 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         } finally {
             runOnMainSync(() -> invoke(holder.get(), "close"));
         }
+    }
+
+    private void retiredLinesDoNotReappearDuringPlayback() throws Exception {
+        final Object controller = targetClass("org.schabi.newpipe.player.GoldCaptionSequence")
+                .getDeclaredConstructor().newInstance();
+        final String oldCue = "How the story starts";
+        final String newCue = "What happens after that";
+        assertTrue("First source cue missing",
+                Boolean.TRUE.equals(invoke(controller, "acceptSource", oldCue, 1000L)));
+        assertTrue("New source cue missing",
+                Boolean.TRUE.equals(invoke(controller, "acceptSource", newCue, 1800L)));
+        assertTrue("Stale callback must not reappear",
+                Boolean.FALSE.equals(invoke(controller, "acceptSource", oldCue, 2000L)));
+        invoke(controller, "roll", "Zuerst kam das.");
+        assertTrue("Newest line belongs at the bottom",
+                "Zuerst kam das.\nDanach hier".equals(invoke(controller, "roll", "Danach hier")));
+        assertTrue("Extending the bottom line must not repeat the upper line",
+                "Zuerst kam das.\nDanach hier der Rest".equals(
+                        invoke(controller, "roll", "Danach hier der Rest")));
+        invoke(controller, "acceptSource", "", 2500L);
+        assertTrue("Silence clears the displayed lines", "".equals(invoke(controller, "roll", "")));
+        assertTrue("Silence must not let a retired callback reappear",
+                Boolean.FALSE.equals(invoke(controller, "acceptSource", oldCue, 2600L)));
+        assertTrue("A new line must not inherit cleared context",
+                "Neu hier.".equals(invoke(controller, "roll", "Neu hier.")));
+        invoke(controller, "resetPlayback");
+        assertTrue("An explicit seek permits intentional replay",
+                Boolean.TRUE.equals(invoke(controller, "acceptSource", oldCue, 950L)));
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {

@@ -41,10 +41,10 @@ adb shell svc wifi enable
 mapfile -t runners < <(adb shell pm list instrumentation | tr -d '\r' \
   | sed -nE 's#^instrumentation:([a-zA-Z0-9._]+/org\.schabi\.newpipe\.player\.ui\.GoldCaptionRuntimeTest) \(target=org\.schabi\.newpipe\.gold\)$#\1#p')
 [[ ${#runners[@]} = 1 ]] || fail "Expected one runner targeting org.schabi.newpipe.gold, found ${#runners[@]}."
-echo "Running six subtitle checks on the signed Gold app."
+echo "Running seven subtitle checks on the signed Gold app."
 if ! timeout 260 adb shell am instrument -w -r "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \
-    || ! grep -Fx 'OK (6 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -Fx 'OK (7 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/gold-runtime-test.txt"; then
   adb logcat -d -s GoldCaptions AndroidRuntime
   fail 'The signed release did not pass all caption checks.'

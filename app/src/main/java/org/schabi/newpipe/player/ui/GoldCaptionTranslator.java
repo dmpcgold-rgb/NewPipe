@@ -60,6 +60,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private boolean closed;
     private boolean working;
     private long positionMs;
+    private long lastProviderPosition = -1;
     private LongSupplier playbackClock = () -> positionMs;
     private final Runnable providerTick = new Runnable() {
         @Override
@@ -148,9 +149,16 @@ final class GoldCaptionTranslator implements AutoCloseable {
             publishProvider(playbackClock.getAsLong());
             return;
         }
+        final boolean singleText = cues.size() == 1 && cues.get(0).text != null;
+        final String currentSource = singleText
+                ? GoldCaptionDisplay.normalizeText(cues.get(0).text.toString()) : "";
+        if ((singleText || cues.isEmpty()) && !sequence.acceptSource(currentSource, positionMs)
+                && (singleText || latestOriginal.isEmpty())) {
+            return;
+        }
         latestOriginal = new ArrayList<>(cues);
         latest = latestOriginal;
-        if (isReady() && cues.size() == 1 && cues.get(0).text != null) {
+        if (isReady() && singleText) {
             final String sourceText = cues.get(0).text.toString();
             final String cleanText = localFlow.accept(sourceText, positionMs);
             if (!cleanText.equals(GoldCaptionDisplay.normalizeText(sourceText))) {
@@ -164,18 +172,41 @@ final class GoldCaptionTranslator implements AutoCloseable {
 
         final List<Cue> cached = cachedCues();
         if (cached != null) {
-            show.accept(cached);
+            showLocal(cached);
         } else {
             // Keep the previous German cue briefly, never flash English between translations.
             final List<Cue> pending = latest;
             translateLatest();
             main.postDelayed(() -> {
                 if (!closed && latest == pending && cachedCues() == null) {
-                    show.accept(Collections.emptyList());
+                    showLocal(Collections.emptyList());
                 }
             }, MAX_TRANSITION_MS);
         }
         warmNext();
+    }
+
+    private void showLocal(final List<Cue> cues) {
+        if (cues.isEmpty() || !isReady() || cues.size() != 1
+                || latestOriginal.size() != 1 || cues.get(0) == latestOriginal.get(0)
+                || cues.get(0).text == null) {
+            sequence.clearVisible();
+            show.accept(cues);
+            return;
+        }
+        final String rendered = sequence.roll(cues.get(0).text.toString());
+        show.accept(Collections.singletonList(GoldCaptionDisplay.providerCue(rendered)));
+    }
+
+    void resetAfterSeek(final long timeMs) {
+        positionMs = timeMs;
+        lastProviderPosition = -1;
+        shownProviderText = null;
+        sequence.resetPlayback();
+        localFlow.reset();
+        latest = Collections.emptyList();
+        latestOriginal = Collections.emptyList();
+        show.accept(Collections.emptyList());
     }
 
     void setPlaybackClock(final LongSupplier clock) {
@@ -184,9 +215,10 @@ final class GoldCaptionTranslator implements AutoCloseable {
 
     private void publishProvider(final long timeMs) {
         final GoldCaptionTimeline provider = providerCaptions;
-        if (provider == null || closed) {
+        if (provider == null || closed || timeMs < lastProviderPosition) {
             return;
         }
+        lastProviderPosition = timeMs;
         final List<String> text = provider.activeAt(timeMs);
         if (!text.equals(shownProviderText)) {
             shownProviderText = text;
@@ -234,9 +266,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
 
     void updatePosition(final long currentPositionMs) {
         positionMs = currentPositionMs;
-        if (providerCaptions != null) {
-            publishProvider(currentPositionMs);
-        } else {
+        if (providerCaptions == null) {
             warmNext();
         }
     }
@@ -307,7 +337,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
                     if (cached != null) {
                         if (latest.stream().anyMatch(cue -> cue.text != null
                                 && text.equals(GoldCaptionDisplay.normalizeText(cue.text.toString())))) {
-                            show.accept(cached);
+                            showLocal(cached);
                         }
                     } else {
                         translateLatest();
@@ -370,13 +400,13 @@ final class GoldCaptionTranslator implements AutoCloseable {
                 }
             }
             if (sequence.isCurrent(ticket)) {
-                show.accept(output);
+                showLocal(output);
             } else {
                 final List<Cue> cached = cachedCues();
                 if (cached == null) {
                     translateLatest();
                 } else {
-                    show.accept(cached);
+                    showLocal(cached);
                 }
             }
             warmNext();

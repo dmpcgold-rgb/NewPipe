@@ -1614,6 +1614,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     @Override
+    public void onCaptionSeek(final long positionMs) {
+        if (goldCaptionTranslator != null) {
+            goldCaptionTranslator.resetAfterSeek(positionMs);
+        }
+    }
+
+    @Override
     public void onCues(@NonNull final List<Cue> cues) {
         super.onCues(cues);
         if (goldCaptionTranslator != null && goldEnglishSelected) {

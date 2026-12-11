@@ -181,6 +181,9 @@ public abstract class PlayerUi {
     public void onCues(@NonNull final List<Cue> cues) {
     }
 
+    public void onCaptionSeek(final long positionMs) {
+    }
+
     /**
      * Called when the stream being played changes.
      * @param info the {@link StreamInfo} metadata object, along with data about the selected and

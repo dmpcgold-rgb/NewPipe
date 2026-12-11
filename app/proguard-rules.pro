@@ -96,3 +96,11 @@
 -keep class org.schabi.newpipe.player.GoldCaptionTimeline {
     java.util.List activeAt(long);
 }
+
+# Test the actual retained rolling presentation state in the signed APK.
+-keep class org.schabi.newpipe.player.GoldCaptionSequence {
+    public <init>();
+    public boolean acceptSource(java.lang.String, long);
+    public java.lang.String roll(java.lang.String);
+    public void resetPlayback();
+}
