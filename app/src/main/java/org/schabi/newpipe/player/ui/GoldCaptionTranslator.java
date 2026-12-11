@@ -78,7 +78,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private List<Cue> latest = Collections.emptyList();
     private List<Cue> latestOriginal = Collections.emptyList();
 
-    private static synchronized Translator openTranslator(@NonNull final Context context) {
+    static synchronized Translator openTranslator(@NonNull final Context context) {
         if (!mlKitInitialized) {
             MlKit.initialize(context.getApplicationContext());
             mlKitInitialized = true;

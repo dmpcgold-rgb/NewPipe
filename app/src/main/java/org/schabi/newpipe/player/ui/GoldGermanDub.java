@@ -1,0 +1,404 @@
+package org.schabi.newpipe.player.ui;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.nl.translate.Translator;
+
+import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.GoldCaptionFlow;
+import org.schabi.newpipe.player.GoldCaptionTimeline;
+import org.schabi.newpipe.player.GoldDubPlan;
+import org.schabi.newpipe.player.GoldDubWave;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
+
+import okhttp3.Call;
+
+/** Prepares a separate on-device German narration; never uploads the video's audio. */
+final class GoldGermanDub implements AutoCloseable {
+    private static final float ORIGINAL_MIX = 0.16f;
+    private static final long DRIFT_LIMIT_MS = 420;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Context context;
+    private final ExoPlayer video;
+    private final long durationMs;
+    private final IntConsumer status;
+    private final Runnable onStopped;
+    private final File directory;
+    private final File trackFile;
+    private final File phraseFile;
+    private final Runnable tick = this::sync;
+    private final Runnable initTimeout = () -> fail(R.string.gold_dub_voice_missing);
+    private volatile boolean closed;
+    @Nullable
+    private volatile Pending pending;
+    @Nullable
+    private Call request;
+    @Nullable
+    private TextToSpeech voice;
+    @Nullable
+    private Thread worker;
+    @Nullable
+    private MediaPlayer narration;
+    private boolean ready;
+    private boolean seeking;
+    private boolean mixed;
+    private float originalVolume;
+    private float activeVolume;
+    private float activeSpeed = 1;
+
+    GoldGermanDub(final Context context, final ExoPlayer video, final long durationMs,
+                  final IntConsumer status, final Runnable onStopped) throws IOException {
+        this.context = context.getApplicationContext();
+        this.video = video;
+        this.durationMs = durationMs;
+        this.status = status;
+        this.onStopped = onStopped;
+        if (durationMs <= 0 || durationMs > GoldDubPlan.MAX_DURATION_MS
+                || this.context.getCacheDir().getUsableSpace() < durationMs * 48 + 16L * 1024 * 1024) {
+            throw new IOException("Narration duration or space exceeds local limit");
+        }
+        directory = File.createTempFile("gold-dub-", ".cache", this.context.getCacheDir());
+        if (!directory.delete() || !directory.mkdir()) {
+            directory.delete();
+            throw new IOException("Cannot create narration cache");
+        }
+        trackFile = new File(directory, "narration.wav");
+        phraseFile = new File(directory, "phrase.wav");
+    }
+
+    boolean isReady() {
+        return ready && !closed;
+    }
+
+    void start(final String url, final String mime, final boolean alreadyGerman) {
+        try {
+            final String germanUrl = !alreadyGerman
+                    ? GoldCaptionLookahead.youtubeGermanUrl(url) : null;
+            if (germanUrl != null) {
+                request = GoldCaptionLookahead.load(germanUrl, mime, true, result -> {
+                    if (closed) {
+                        return;
+                    }
+                    if (result != null && result.hasText()) {
+                        initializeVoice(result, true);
+                    } else {
+                        loadOriginal(url, mime, false);
+                    }
+                });
+            } else {
+                loadOriginal(url, mime, alreadyGerman);
+            }
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_track_missing);
+        }
+    }
+
+    private void loadOriginal(final String url, final String mime, final boolean german) {
+        try {
+            request = GoldCaptionLookahead.load(url, mime, result -> {
+                if (closed) {
+                    return;
+                }
+                if (result == null || !result.hasText()) {
+                    fail(R.string.gold_dub_track_missing);
+                } else {
+                    initializeVoice(result, german);
+                }
+            });
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_track_missing);
+        }
+    }
+
+    private void initializeVoice(final GoldCaptionTimeline timeline, final boolean german) {
+        try {
+            main.postDelayed(initTimeout, 10000);
+            voice = new TextToSpeech(context, code -> main.post(() -> {
+                if (closed) {
+                    return;
+                }
+                main.removeCallbacks(initTimeout);
+                try {
+                    final TextToSpeech engine = voice;
+                    if (code != TextToSpeech.SUCCESS || engine == null || !configureVoice(engine)) {
+                        fail(R.string.gold_dub_voice_missing);
+                        return;
+                    }
+                    worker = new Thread(() -> createTrack(timeline, german, engine), "GoldDub");
+                    worker.start();
+                } catch (final RuntimeException failure) {
+                    fail(R.string.gold_dub_voice_missing);
+                }
+            }));
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_voice_missing);
+        }
+    }
+
+    private boolean configureVoice(final TextToSpeech engine) {
+        final Set<Voice> voices = engine.getVoices();
+        if (voices == null) {
+            return false;
+        }
+        final Voice german = voices.stream()
+                .filter(v -> "de".equals(v.getLocale().getLanguage()))
+                .filter(v -> !v.isNetworkConnectionRequired())
+                .filter(v -> !v.getFeatures().contains(
+                        TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+                .max(Comparator.comparingInt(Voice::getQuality)
+                        .thenComparing(v -> Locale.GERMANY.equals(v.getLocale()))
+                        .thenComparing(Voice::getName))
+                .orElse(null);
+        return german != null && engine.setVoice(german) == TextToSpeech.SUCCESS
+                && engine.setSpeechRate(1.12f) == TextToSpeech.SUCCESS
+                && engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(final String id) {
+                    }
+
+                    @Override
+                    public void onDone(final String id) {
+                        completed(id, true);
+                    }
+
+                    @Override
+                    public void onError(final String id) {
+                        completed(id, false);
+                    }
+                }) == TextToSpeech.SUCCESS;
+    }
+
+    private void completed(final String id, final boolean ok) {
+        final Pending requestState = pending;
+        if (requestState != null && requestState.id.equals(id)) {
+            requestState.success = ok;
+            requestState.done.countDown();
+        }
+    }
+
+    private void createTrack(final GoldCaptionTimeline timeline, final boolean german,
+                             final TextToSpeech engine) {
+        Translator local = null;
+        try {
+            final List<GoldDubPlan.Block> blocks = timeline.dubBlocks(durationMs);
+            if (blocks.isEmpty()) {
+                main.post(() -> fail(R.string.gold_dub_track_missing));
+                return;
+            }
+            if (!german) {
+                local = GoldCaptionTranslator.openTranslator(context);
+                Tasks.await(local.downloadModelIfNeeded(new DownloadConditions.Builder()
+                        .requireWifi().build()), 120, TimeUnit.SECONDS);
+            }
+            try (GoldDubWave wave = new GoldDubWave(trackFile, durationMs)) {
+                for (int i = 0; i < blocks.size(); i++) {
+                    if (closed || Thread.currentThread().isInterrupted()) {
+                        return;
+                    }
+                    final GoldDubPlan.Block block = blocks.get(i);
+                    final String t = local == null ? block.text
+                            : Tasks.await(local.translate(GoldCaptionFlow.translationInput(
+                                    block.text)), 20, TimeUnit.SECONDS);
+                    if (t == null || t.trim().isEmpty()
+                            || t.length() > TextToSpeech.getMaxSpeechInputLength()) {
+                        throw new IOException("Empty or excessive German phrase");
+                    }
+                    final Pending utterance = new Pending(Integer.toString(i));
+                    pending = utterance;
+                    if (engine.synthesizeToFile(t, new Bundle(), phraseFile, utterance.id)
+                            != TextToSpeech.SUCCESS
+                            || !utterance.done.await(20, TimeUnit.SECONDS)
+                            || !utterance.success) {
+                        throw new IOException("Offline voice did not finish");
+                    }
+                    pending = null;
+                    wave.add(phraseFile, block.fromMs);
+                    phraseFile.delete();
+                }
+            }
+            main.post(this::openTrack);
+        } catch (final InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        } catch (final Exception | LinkageError failure) {
+            main.post(() -> fail(R.string.gold_dub_prepare_failed));
+        } finally {
+            if (local != null) {
+                local.close();
+            }
+            if (closed) {
+                deleteTemporaryFiles();
+            }
+        }
+    }
+
+    private void openTrack() {
+        if (closed) {
+            return;
+        }
+        try {
+            final MediaPlayer audio = new MediaPlayer();
+            narration = audio;
+            audio.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            audio.setDataSource(trackFile.getAbsolutePath());
+            audio.setOnPreparedListener(loaded -> {
+                if (!closed && narration == loaded) {
+                    ready = true;
+                    status.accept(R.string.gold_dub_ready);
+                    seek(video.getCurrentPosition());
+                    sync();
+                }
+            });
+            audio.setOnSeekCompleteListener(ignored -> seeking = false);
+            audio.setOnErrorListener((ignored, what, extra) -> {
+                fail(R.string.gold_dub_prepare_failed);
+                return true;
+            });
+            audio.prepareAsync();
+        } catch (final IOException | RuntimeException failure) {
+            fail(R.string.gold_dub_prepare_failed);
+        }
+    }
+
+    void seek(final long position) {
+        final MediaPlayer audio = narration;
+        if (!isReady() || audio == null || seeking) {
+            return;
+        }
+        try {
+            seeking = true;
+            final long bounded = Math.min(durationMs - 1, Math.max(0, position));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audio.seekTo(bounded, MediaPlayer.SEEK_CLOSEST);
+            } else {
+                audio.seekTo((int) bounded);
+            }
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_prepare_failed);
+        }
+    }
+
+    private void sync() {
+        final MediaPlayer audio = narration;
+        if (!isReady() || audio == null) {
+            return;
+        }
+        try {
+            final long position = video.getCurrentPosition();
+            if (!video.isPlaying() || position >= durationMs - 100) {
+                if (audio.isPlaying()) {
+                    audio.pause();
+                }
+                restoreOriginal();
+            } else if (seeking || Math.abs(audio.getCurrentPosition() - position) > DRIFT_LIMIT_MS) {
+                if (audio.isPlaying()) {
+                    audio.pause();
+                }
+                restoreOriginal();
+                seek(position);
+            } else {
+                if (!mixed || Math.abs(video.getVolume() - activeVolume) > 0.001f) {
+                    originalVolume = video.getVolume();
+                    activeVolume = originalVolume * ORIGINAL_MIX;
+                    video.setVolume(activeVolume);
+                    mixed = true;
+                    audio.setVolume(originalVolume, originalVolume);
+                }
+                final float speed = video.getPlaybackParameters().speed;
+                if (Math.abs(speed - activeSpeed) > 0.001f) {
+                    audio.setPlaybackParams(new PlaybackParams().allowDefaults().setSpeed(speed));
+                    activeSpeed = speed;
+                }
+                if (!audio.isPlaying()) {
+                    audio.start();
+                }
+            }
+            main.postDelayed(tick, 160);
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_prepare_failed);
+        }
+    }
+
+    private void restoreOriginal() {
+        if (mixed && Math.abs(video.getVolume() - activeVolume) < 0.001f) {
+            video.setVolume(originalVolume);
+        }
+        mixed = false;
+    }
+
+    private void fail(final int message) {
+        if (!closed) {
+            close();
+            status.accept(message);
+            onStopped.run();
+        }
+    }
+
+    private void deleteTemporaryFiles() {
+        phraseFile.delete();
+        trackFile.delete();
+        directory.delete();
+    }
+
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        ready = false;
+        main.removeCallbacksAndMessages(null);
+        if (request != null) {
+            request.cancel();
+        }
+        if (worker != null) {
+            worker.interrupt();
+        }
+        if (voice != null) {
+            voice.stop();
+            voice.shutdown();
+        }
+        if (narration != null) {
+            narration.release();
+            narration = null;
+        }
+        restoreOriginal();
+        deleteTemporaryFiles();
+    }
+
+    private static final class Pending {
+        final String id;
+        final CountDownLatch done = new CountDownLatch(1);
+        volatile boolean success;
+
+        Pending(@NonNull final String id) {
+            this.id = id;
+        }
+    }
+}

@@ -76,9 +76,13 @@ public final class GoldCaptionTimeline {
         return result;
     }
 
+    public List<GoldDubPlan.Block> dubBlocks(final long durationMs) {
+        return GoldDubPlan.compile(entries, durationMs);
+    }
+
     public static final class Entry {
-        private final long startMs;
-        private final String text;
+        final long startMs;
+        final String text;
 
         public Entry(final long startMs, final String text) {
             this.startMs = startMs;

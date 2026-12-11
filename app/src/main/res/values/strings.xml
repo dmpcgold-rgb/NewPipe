@@ -1085,4 +1085,13 @@
     <string name="gold_caption_german">German (automatic)</string>
     <string name="gold_caption_model_loading">Preparing German translation. The first download needs Wi-Fi.</string>
     <string name="gold_caption_model_failed">German translation could not start. English captions remain available.</string>
+    <string name="gold_dub_prepare">Prepare German narration (AI voice)</string>
+    <string name="gold_dub_original">Return to original audio / cancel preparation</string>
+    <string name="gold_dub_label">German (AI voice)</string>
+    <string name="gold_dub_loading_short">Preparing German</string>
+    <string name="gold_dub_preparing">Preparing a German narration on this device. Original audio stays on until ready.</string>
+    <string name="gold_dub_ready">German narration ready. Change it in the audio menu.</string>
+    <string name="gold_dub_track_missing">German narration needs a readable German or English caption track.</string>
+    <string name="gold_dub_voice_missing">No installed German offline voice. Install one in Android text-to-speech settings.</string>
+    <string name="gold_dub_prepare_failed">German narration is unavailable for this video. Original audio remains available.</string>
 </resources>

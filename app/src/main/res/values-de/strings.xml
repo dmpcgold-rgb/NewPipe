@@ -1001,4 +1001,13 @@
     <string name="gold_caption_german">Deutsch (automatisch)</string>
     <string name="gold_caption_model_loading">Deutsche Übersetzung wird vorbereitet. Der erste Download braucht WLAN.</string>
     <string name="gold_caption_model_failed">Deutsche Übersetzung konnte nicht gestartet werden. Englische Untertitel bleiben verfügbar.</string>
+    <string name="gold_dub_prepare">Deutsche Tonspur vorbereiten (KI-Stimme)</string>
+    <string name="gold_dub_original">Zum Originalton / Vorbereitung abbrechen</string>
+    <string name="gold_dub_label">Deutsch (KI-Stimme)</string>
+    <string name="gold_dub_loading_short">Deutsch wird vorbereitet</string>
+    <string name="gold_dub_preparing">Deutsche Tonspur wird auf dem Gerät vorbereitet. Bis dahin läuft der Originalton.</string>
+    <string name="gold_dub_ready">Deutsche Tonspur ist bereit. Wechsel im Tonmenü möglich.</string>
+    <string name="gold_dub_track_missing">Für die deutsche Tonspur wird eine lesbare deutsche oder englische Untertitelspur benötigt.</string>
+    <string name="gold_dub_voice_missing">Keine deutsche Offline-Stimme installiert. In den Android-Einstellungen für Text-in-Sprache installieren.</string>
+    <string name="gold_dub_prepare_failed">Deutsche Tonspur für dieses Video nicht verfügbar. Der Originalton bleibt verfügbar.</string>
 </resources>

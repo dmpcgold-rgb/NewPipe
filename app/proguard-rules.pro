@@ -104,3 +104,10 @@
     public java.lang.String roll(java.lang.String);
     public void resetPlayback();
 }
+
+# Verify that the exact on-device narration writer makes an Android-playable track.
+-keep class org.schabi.newpipe.player.GoldDubWave {
+    public <init>(java.io.File, long);
+    public void add(java.io.File, long);
+    public void close();
+}

@@ -5,11 +5,14 @@ import android.app.Instrumentation;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
 
 import android.content.Context;
+import java.io.File;
+import java.io.RandomAccessFile;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -43,6 +46,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             providerCaptionsPreserveTimedLinesAndSilence();
             rollingCaptionsDoNotRetranslateTheirOverlap();
             retiredLinesDoNotReappearDuringPlayback();
+            preparedNarrationIsPlayableAndKeepsItsTime();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -50,7 +54,8 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: provider captions preserve timed lines and silence.\n"
                     + "PASS: local rolling caption emits only the fresh part.\n"
                     + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
-                    + "OK (7 tests)\n");
+                    + "PASS: prepared narration is playable and timed in Android.\n"
+                    + "OK (8 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -366,6 +371,65 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         invoke(controller, "resetPlayback");
         assertTrue("An explicit seek permits intentional replay",
                 Boolean.TRUE.equals(invoke(controller, "acceptSource", oldCue, 950L)));
+    }
+
+    private void preparedNarrationIsPlayableAndKeepsItsTime() throws Exception {
+        final File input = File.createTempFile("gold-test-voice", ".wav",
+                getTargetContext().getCacheDir());
+        final File output = File.createTempFile("gold-test-dub", ".wav",
+                getTargetContext().getCacheDir());
+        try {
+            try (RandomAccessFile file = new RandomAccessFile(input, "rw")) {
+                final int size = 16000;
+                file.writeBytes("RIFF");
+                file.writeInt(Integer.reverseBytes(36 + size));
+                file.writeBytes("WAVEfmt ");
+                file.writeInt(Integer.reverseBytes(16));
+                file.writeShort(Short.reverseBytes((short) 1));
+                file.writeShort(Short.reverseBytes((short) 1));
+                file.writeInt(Integer.reverseBytes(16000));
+                file.writeInt(Integer.reverseBytes(32000));
+                file.writeShort(Short.reverseBytes((short) 2));
+                file.writeShort(Short.reverseBytes((short) 16));
+                file.writeBytes("data");
+                file.writeInt(Integer.reverseBytes(size));
+                for (int i = 0; i < size / 2; i++) {
+                    file.writeShort(Short.reverseBytes((short) (1200 * (i % 40 < 20 ? 1 : -1))));
+                }
+            }
+            final Object wave = targetClass("org.schabi.newpipe.player.GoldDubWave")
+                    .getDeclaredConstructor(File.class, long.class).newInstance(output, 4000L);
+            try {
+                invoke(wave, "add", input, 1500L);
+            } finally {
+                invoke(wave, "close");
+            }
+            try (RandomAccessFile pcm = new RandomAccessFile(output, "r")) {
+                pcm.seek(44 + 1499 * 48);
+                assertTrue("Unexpected audio before start", pcm.readShort() == 0);
+                pcm.seek(44 + 1500 * 48);
+                assertTrue("Voice PCM did not start at its time",
+                        Short.reverseBytes(pcm.readShort()) == 1200);
+            }
+            final MediaPlayer decoder = new MediaPlayer();
+            try {
+                decoder.setDataSource(output.getAbsolutePath());
+                decoder.prepare();
+                assertTrue("The generated Android track must be 4 seconds",
+                        Math.abs(decoder.getDuration() - 4000) <= 50);
+                decoder.setVolume(0f, 0f);
+                decoder.start();
+                Thread.sleep(250);
+                assertTrue("Android did not play the prepared file", decoder.isPlaying());
+                decoder.pause();
+                assertTrue("Narration did not pause independently", !decoder.isPlaying());
+            } finally {
+                decoder.release();
+            }
+        } finally {
+            input.delete();
+            output.delete();
+        }
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {
