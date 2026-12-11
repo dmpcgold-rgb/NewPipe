@@ -54,6 +54,10 @@ final class GoldCaptionTranslator implements AutoCloseable {
     @Nullable
     private GoldCaptionTimeline providerCaptions;
     private List<String> shownProviderText;
+    private boolean ready;
+    private boolean closed;
+    private boolean working;
+    private long positionMs;
     private LongSupplier playbackClock = () -> positionMs;
     private final Runnable providerTick = new Runnable() {
         @Override
@@ -64,10 +68,6 @@ final class GoldCaptionTranslator implements AutoCloseable {
             }
         }
     };
-    private boolean ready;
-    private boolean closed;
-    private boolean working;
-    private long positionMs;
     @Nullable
     private GoldCaptionTimeline lookahead;
     @Nullable
