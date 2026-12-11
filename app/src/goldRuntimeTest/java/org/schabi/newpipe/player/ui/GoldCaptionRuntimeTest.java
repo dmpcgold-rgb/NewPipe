@@ -11,6 +11,7 @@ import android.util.Log;
 import android.view.View;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import java.io.File;
 import java.io.RandomAccessFile;
 import java.lang.reflect.Constructor;
@@ -49,6 +50,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             retiredLinesDoNotReappearDuringPlayback();
             preparedNarrationIsPlayableAndKeepsItsTime();
             stockGermanAudioTakesPriorityOverLocalNarration();
+            germanProgressShowsPercentMinutesAndSeconds();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -60,13 +62,29 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: local narration is excluded when YouTube offers German audio.\n"
                     + "PASS: explicit speaker cues preserved and incomplete German source "
                     + "rejected.\n"
-                    + "OK (10 tests)\n");
+                    + "PASS: German progress displays percent and minutes/seconds.\n"
+                    + "OK (11 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
             result.putString("stream", "\nCaption instrumentation failed: " + failure + "\n");
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void germanProgressShowsPercentMinutesAndSeconds() {
+        final Context app = getTargetContext();
+        final Configuration locale = new Configuration(app.getResources().getConfiguration());
+        locale.setLocale(Locale.GERMAN);
+        final Context german = app.createConfigurationContext(locale);
+        final int text = german.getResources().getIdentifier("gold_dub_progress_eta",
+                "string", app.getPackageName());
+        final int view = german.getResources().getIdentifier("goldDubProgress",
+                "id", app.getPackageName());
+        assertTrue("German progress UI resources must be packaged", text != 0 && view != 0);
+        final String actual = german.getString(text, 42, 2, 7);
+        assertTrue("Expected percent, minutes and zero-padded seconds: " + actual,
+                actual.contains("42 %") && actual.contains("2 Min. 07 Sek."));
     }
 
     private static void assertTrue(final String message, final boolean value) {

@@ -1024,4 +1024,9 @@
     <string name="gold_dub_voice_preview">Anhören</string>
     <string name="gold_dub_voice_sample">Hallo. So klingt diese deutsche Stimme im Video.</string>
     <string name="gold_dub_voice_apply">Deutsche Tonspur vorbereiten</string>
+    <string name="gold_dub_progress_preparing" formatted="false">Deutsche Tonspur: 0 % · Vorbereitung</string>
+    <string name="gold_dub_progress_estimating">Deutsche Tonspur: %1$d %% · Restzeit wird berechnet</string>
+    <string name="gold_dub_progress_eta">Deutsche Tonspur: %1$d %% · noch ca. %2$d Min. %3$02d Sek.</string>
+    <string name="gold_dub_progress_finishing" formatted="false">Deutsche Tonspur: 99 % · Wird fertiggestellt</string>
+    <string name="gold_dub_progress_ready" formatted="false">Deutsche Tonspur: 100 % · Bereit</string>
 </resources>

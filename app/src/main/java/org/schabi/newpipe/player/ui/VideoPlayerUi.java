@@ -1563,9 +1563,33 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         final GoldGermanDub active = goldGermanDub;
         goldGermanDub = null;
         goldDubVideo = null;
+        binding.goldDubProgress.setVisibility(View.GONE);
         if (active != null) {
             active.close();
         }
+    }
+
+    private void showGoldDubProgress(final int percent, final long remainingSeconds) {
+        if (percent >= 100) {
+            binding.goldDubProgress.setText(R.string.gold_dub_progress_ready);
+            final GoldGermanDub current = goldGermanDub;
+            binding.goldDubProgress.postDelayed(() -> {
+                if (goldGermanDub == current) {
+                    binding.goldDubProgress.setVisibility(View.GONE);
+                }
+            }, 1600);
+        } else if (percent == 0) {
+            binding.goldDubProgress.setText(R.string.gold_dub_progress_preparing);
+        } else if (percent == 99) {
+            binding.goldDubProgress.setText(R.string.gold_dub_progress_finishing);
+        } else if (remainingSeconds >= 0) {
+            binding.goldDubProgress.setText(context.getString(R.string.gold_dub_progress_eta,
+                    percent, remainingSeconds / 60, remainingSeconds % 60));
+        } else {
+            binding.goldDubProgress.setText(context.getString(
+                    R.string.gold_dub_progress_estimating, percent));
+        }
+        binding.goldDubProgress.setVisibility(View.VISIBLE);
     }
 
     private void toggleGoldDub(final boolean chooseVoices) {
@@ -1596,7 +1620,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                         stopGoldDub();
                         buildAudioTrackMenu();
                     });
-            Toast.makeText(context, R.string.gold_dub_preparing, Toast.LENGTH_LONG).show();
+            goldGermanDub.setProgressListener(this::showGoldDubProgress);
             buildAudioTrackMenu();
             goldGermanDub.start(subtitle.getContent(), subtitle.getFormat().getMimeType(),
                     "de".equals(subtitle.getLocale().getLanguage()),

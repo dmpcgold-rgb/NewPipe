@@ -44,7 +44,8 @@ mapfile -t runners < <(adb shell pm list instrumentation | tr -d '\r' \
 echo "Running ten subtitle and narration checks on the signed Gold app."
 if ! timeout 260 adb shell am instrument -w -r "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \
-    || ! grep -Fx 'OK (10 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -F 'PASS: German progress displays percent and minutes/seconds.' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -Fx 'OK (11 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/gold-runtime-test.txt"; then
   adb logcat -d -s GoldCaptions AndroidRuntime
   fail 'The signed release did not pass all caption checks.'

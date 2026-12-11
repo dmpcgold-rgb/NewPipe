@@ -20,6 +20,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -36,6 +37,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.player.GoldCaptionFlow;
 import org.schabi.newpipe.player.GoldCaptionTimeline;
 import org.schabi.newpipe.player.GoldDubPlan;
+import org.schabi.newpipe.player.GoldDubProgress;
 import org.schabi.newpipe.player.GoldDubSpeakers;
 import org.schabi.newpipe.player.GoldDubWave;
 
@@ -89,6 +91,9 @@ final class GoldGermanDub implements AutoCloseable {
     private PopupWindow voicePicker;
     private Map<String, Integer> chosenVoices = Collections.emptyMap();
     private boolean ready;
+    private long lastProgressMs = -1000;
+    @Nullable
+    private ProgressListener progressListener;
     private boolean seeking;
     private boolean mixed;
     private float originalVolume;
@@ -113,6 +118,32 @@ final class GoldGermanDub implements AutoCloseable {
         }
         trackFile = new File(directory, "narration.wav");
         phraseFile = new File(directory, "phrase.wav");
+    }
+
+    interface ProgressListener {
+        void onProgress(int percent, long remainingSeconds);
+    }
+
+    void setProgressListener(final ProgressListener listener) {
+        progressListener = listener;
+        listener.onProgress(0, GoldDubProgress.UNKNOWN_SECONDS);
+    }
+
+    private void emitProgress(final int percent, final long seconds) {
+        if (!closed && progressListener != null) {
+            progressListener.onProgress(percent, seconds);
+        }
+    }
+
+    private void reportProgress(final int total, final int done, final long started) {
+        final long now = SystemClock.elapsedRealtime();
+        if (done > 0 && done < total && now - lastProgressMs < 350) {
+            return;
+        }
+        lastProgressMs = now;
+        final int percent = GoldDubProgress.percent(total, done);
+        final long seconds = GoldDubProgress.remainingSeconds(total, done, now - started);
+        main.post(() -> emitProgress(percent, seconds));
     }
 
     boolean isReady() {
@@ -371,10 +402,12 @@ final class GoldGermanDub implements AutoCloseable {
                 int skipped = 0;
                 int errors = 0;
                 final GoldDubSpeakers slots = GoldDubSpeakers.parse(null);
+                final long started = SystemClock.elapsedRealtime();
                 for (int i = 0; i < blocks.size(); i++) {
                     if (closed || Thread.currentThread().isInterrupted()) {
                         return;
                     }
+                    reportProgress(blocks.size(), i, started);
                     final GoldDubPlan.Block block = blocks.get(i);
                     phase = R.string.gold_dub_model_failed;
                     final String t = local == null ? block.text
@@ -418,6 +451,7 @@ final class GoldGermanDub implements AutoCloseable {
                     }
                     phraseFile.delete();
                 }
+                reportProgress(blocks.size(), blocks.size(), started);
                 final List<GoldDubWave.Span> generated = wave.getSpans();
                 if (generated.isEmpty()) {
                     main.post(() -> fail(R.string.gold_dub_timing_failed));
@@ -480,6 +514,7 @@ final class GoldGermanDub implements AutoCloseable {
             audio.setOnPreparedListener(loaded -> {
                 if (!closed && narration == loaded) {
                     ready = true;
+                    emitProgress(100, 0);
                     status.accept(partial ? R.string.gold_dub_partial : R.string.gold_dub_ready);
                     seek(video.getCurrentPosition());
                     sync();
@@ -587,6 +622,7 @@ final class GoldGermanDub implements AutoCloseable {
             return;
         }
         closed = true;
+        progressListener = null;
         ready = false;
         main.removeCallbacksAndMessages(null);
         if (voicePicker != null) {
