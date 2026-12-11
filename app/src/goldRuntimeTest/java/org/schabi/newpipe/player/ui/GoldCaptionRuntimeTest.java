@@ -47,6 +47,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             rollingCaptionsDoNotRetranslateTheirOverlap();
             retiredLinesDoNotReappearDuringPlayback();
             preparedNarrationIsPlayableAndKeepsItsTime();
+            stockGermanAudioTakesPriorityOverLocalNarration();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -55,7 +56,8 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: local rolling caption emits only the fresh part.\n"
                     + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
                     + "PASS: prepared narration is playable and timed in Android.\n"
-                    + "OK (8 tests)\n");
+                    + "PASS: local narration is excluded when YouTube offers German audio.\n"
+                    + "OK (9 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
@@ -430,6 +432,28 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             input.delete();
             output.delete();
         }
+    }
+
+    private void stockGermanAudioTakesPriorityOverLocalNarration() throws Exception {
+        final Class<?> policy = targetClass("org.schabi.newpipe.player.GoldDubEligibility");
+        final Method check = policy.getMethod("isGermanAudio", Locale.class,
+                String.class, String.class);
+        final Method offer = policy.getMethod("offerFallback", boolean.class,
+                boolean.class, boolean.class);
+        final boolean nativeGerman = (boolean) check.invoke(null, Locale.GERMANY,
+                "de-DE.1", "Deutsch (Original)");
+        final boolean dubbedGerman = (boolean) check.invoke(null, null,
+                "de.4", "German (auto-dubbed)");
+        final boolean english = (boolean) check.invoke(null, Locale.ENGLISH, "en.1", "English");
+        assertTrue("Official German tracks must suppress the local option",
+                nativeGerman && dubbedGerman
+                        && !((boolean) offer.invoke(null, true, true, nativeGerman))
+                        && !((boolean) offer.invoke(null, true, true, dubbedGerman)));
+        assertTrue("English-only YouTube audio can have a local fallback",
+                !english && ((boolean) offer.invoke(null, true, true, english)));
+        assertTrue("Unknown inventory or another service may not start narration",
+                !((boolean) offer.invoke(null, true, false, false))
+                        && !((boolean) offer.invoke(null, false, true, false)));
     }
 
     private void signedAppDownloadsModelAndTranslatesRealCue() throws InterruptedException {

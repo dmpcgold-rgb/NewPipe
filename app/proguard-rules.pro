@@ -111,3 +111,9 @@
     public void add(java.io.File, long);
     public void close();
 }
+
+# Exercise the exact official-track precedence used by the signed release.
+-keep class org.schabi.newpipe.player.GoldDubEligibility {
+    public static boolean isGermanAudio(java.util.Locale, java.lang.String, java.lang.String);
+    public static boolean offerFallback(boolean, boolean, boolean);
+}

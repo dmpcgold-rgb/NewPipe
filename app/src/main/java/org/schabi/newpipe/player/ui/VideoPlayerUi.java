@@ -65,6 +65,7 @@ import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.extractor.MediaFormat;
+import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.SubtitlesStream;
@@ -74,6 +75,7 @@ import org.schabi.newpipe.views.ChaptersSeekBar;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.player.GoldCaptionLanguage;
+import org.schabi.newpipe.player.GoldDubEligibility;
 import org.schabi.newpipe.player.GoldDubPlan;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
@@ -1102,7 +1104,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void onMetadataChanged(@NonNull final StreamInfo info) {
         super.onMetadataChanged(info);
-        if (goldDubVideo != null && !Objects.equals(goldDubVideo, info.getUrl())) {
+        if (goldDubVideo != null && (!Objects.equals(goldDubVideo, info.getUrl())
+                || !allowsGoldDub(info))) {
             stopGoldDub();
         }
         if (goldCaptionVideo != null && !Objects.equals(goldCaptionVideo, info.getUrl())) {
@@ -1227,6 +1230,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .map(MediaItemTag.AudioTrack::getAudioStreams)
                 .orElse(Collections.emptyList());
         final boolean germanDubAvailable = findGoldDubSubtitle().isPresent();
+        if (!germanDubAvailable && goldGermanDub != null) {
+            stopGoldDub();
+        }
         final boolean embeddedAudioAvailable = player.getSelectedVideoStream()
                 .map(stream -> !stream.isVideoOnly()).orElse(false);
         if (availableStreams.size() < 2 && !embeddedAudioAvailable && !germanDubAvailable) {
@@ -1515,10 +1521,27 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.qualityTextView.setText(menuItem.getTitle());
     }
 
+    private boolean allowsGoldDub(final StreamInfo info) {
+        final List<AudioStream> extracted = info.getAudioStreams();
+        final List<AudioStream> current = Optional.ofNullable(player.getCurrentMetadata())
+                .flatMap(MediaItemTag::getMaybeAudioTrack)
+                .map(MediaItemTag.AudioTrack::getAudioStreams)
+                .orElse(Collections.emptyList());
+        // Inspect all available source tracks, including Auto-dub and tracks not selected.
+        final boolean german = Stream.concat(extracted == null ? Stream.empty()
+                        : extracted.stream(), current.stream())
+                .anyMatch(track -> GoldDubEligibility.isGermanAudio(track.getAudioLocale(),
+                        track.getAudioTrackId(), track.getAudioTrackName()));
+        return GoldDubEligibility.offerFallback(info.getServiceId()
+                        == ServiceList.YouTube.getServiceId(),
+                (extracted != null && !extracted.isEmpty()) || !current.isEmpty(), german);
+    }
+
     private Optional<SubtitlesStream> findGoldDubSubtitle() {
         return player.getCurrentStreamInfo()
                 .filter(info -> context.getPackageName().endsWith(".gold")
-                        && this instanceof MainPlayerUi && info.getDuration() > 0
+                        && this instanceof MainPlayerUi && allowsGoldDub(info)
+                        && info.getDuration() > 0
                         && info.getDuration() <= GoldDubPlan.MAX_DURATION_MS / 1000
                         && info.getSubtitles() != null)
                 .flatMap(info -> info.getSubtitles().stream().filter(caption -> caption.isUrl()
