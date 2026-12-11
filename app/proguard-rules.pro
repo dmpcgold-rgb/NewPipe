@@ -124,3 +124,13 @@
     public static boolean isGermanAudio(java.util.Locale, java.lang.String, java.lang.String);
     public static boolean offerFallback(boolean, boolean, boolean);
 }
+
+
+# Exercise the signed build's early playback window from the emulator test.
+-keep class org.schabi.newpipe.player.GoldDubSegments {
+    public static java.util.List plan(java.util.List, long, long);
+    public static int next(java.util.List, boolean[], long);
+}
+-keepclassmembers class org.schabi.newpipe.player.GoldDubSegments$Window {
+    public long start;
+}

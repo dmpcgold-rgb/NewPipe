@@ -84,6 +84,8 @@ jobs:
             app/src/main/java/org/schabi/newpipe/player/GoldCaptionTimeline.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubPlan.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubProgress.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubSegments.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubSegmentsTest.java \
             app/src/test/java/org/schabi/newpipe/player/GoldDubProgressTest.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubSpeakers.java \
             app/src/main/java/org/schabi/newpipe/player/GoldDubWave.java \
@@ -97,6 +99,7 @@ jobs:
             org.schabi.newpipe.player.GoldCaptionLanguageTest \
             org.schabi.newpipe.player.GoldDubPlanTest \
             org.schabi.newpipe.player.GoldDubProgressTest \
+            org.schabi.newpipe.player.GoldDubSegmentsTest \
             org.schabi.newpipe.player.GoldDubSpeakersTest \
             org.schabi.newpipe.player.GoldDubEligibilityTest
       - name: Build signed Gold release APK

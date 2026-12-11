@@ -51,6 +51,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             preparedNarrationIsPlayableAndKeepsItsTime();
             stockGermanAudioTakesPriorityOverLocalNarration();
             germanProgressShowsPercentMinutesAndSeconds();
+            firstNarrationWindowPrioritizesPlayback();
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -63,13 +64,35 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: explicit speaker cues preserved and incomplete German source "
                     + "rejected.\n"
                     + "PASS: German progress displays percent and minutes/seconds.\n"
-                    + "OK (11 tests)\n");
+                    + "PASS: first dubbing window is bounded and prioritizes playback.\n"
+                    + "OK (12 tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
             result.putString("stream", "\nCaption instrumentation failed: " + failure + "\n");
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void firstNarrationWindowPrioritizesPlayback() throws Exception {
+        final Class<?> reader = targetClass("org.schabi.newpipe.player.ui.GoldCaptionLookahead");
+        final Method decode = reader.getDeclaredMethod("decode", byte[].class, String.class);
+        decode.setAccessible(true);
+        final String vtt = "WEBVTT\n\n"
+                + "00:00:01.000 --> 00:00:04.000\nEarly English sentence one.\n\n"
+                + "00:00:25.000 --> 00:00:28.000\nLater English sentence two.\n\n"
+                + "00:00:47.000 --> 00:00:49.000\nDifferent English sentence three.\n";
+        final Object timeline = decode.invoke(null, vtt.getBytes(StandardCharsets.UTF_8),
+                "text/vtt");
+        final List<?> blocks = (List<?>) invoke(timeline, "dubBlocks", 65000L);
+        final Class<?> segments = targetClass("org.schabi.newpipe.player.GoldDubSegments");
+        final List<?> plan = (List<?>) segments.getMethod("plan", List.class, long.class,
+                long.class).invoke(null, blocks, 65000L, 25000L);
+        final int first = (int) segments.getMethod("next", List.class, boolean[].class,
+                long.class).invoke(null, plan, new boolean[plan.size()], 25000L);
+        assertTrue("Should not wait for the beginning or render the whole episode",
+                plan.size() >= 2 && first > 0
+                && plan.get(first).getClass().getField("start").getLong(plan.get(first)) == 25000L);
     }
 
     private void germanProgressShowsPercentMinutesAndSeconds() {

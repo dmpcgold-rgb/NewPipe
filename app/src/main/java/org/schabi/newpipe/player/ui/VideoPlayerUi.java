@@ -1571,7 +1571,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     private void showGoldDubProgress(final int percent, final long remainingSeconds) {
         if (percent >= 100) {
-            binding.goldDubProgress.setText(R.string.gold_dub_progress_ready);
+            binding.goldDubProgress.setText(percent == 100
+                    ? R.string.gold_dub_progress_ready : R.string.gold_dub_partial);
             final GoldGermanDub current = goldGermanDub;
             binding.goldDubProgress.postDelayed(() -> {
                 if (goldGermanDub == current) {
