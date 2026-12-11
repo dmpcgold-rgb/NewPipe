@@ -326,9 +326,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             runOnMainSync(() -> {
                 final Object tested = holder.get();
                 invoke(tested, "updatePosition", 1000L);
-                invoke(tested, "render", List.of(cue("Yesterday we went to the library.")));
+                invoke(tested, "render", Collections.singletonList(cue("Yesterday we went to the library.")));
                 invoke(tested, "updatePosition", 2800L);
-                invoke(tested, "render", List.of(cue("went to the library. Good morning to all.")));
+                invoke(tested, "render", Collections.singletonList(cue("went to the library. Good morning to all.")));
             });
             assertTrue("New line not translated", morning.await(20, TimeUnit.SECONDS));
             assertTrue("Old part appeared again", !rendered.get().toLowerCase(Locale.ROOT)
