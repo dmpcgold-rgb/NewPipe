@@ -1,6 +1,8 @@
 package org.schabi.newpipe.player.ui;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -36,6 +38,8 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private static boolean mlKitInitialized;
     private static final int MAX_TEXT_LENGTH = 1000;
     private static final int CACHE_SIZE = 96;
+    private static final long MAX_TRANSITION_MS = 350;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final GoldCaptionSequence sequence = new GoldCaptionSequence();
     private final Consumer<List<Cue>> show;
     private final Runnable readyCallback;
@@ -125,9 +129,17 @@ final class GoldCaptionTranslator implements AutoCloseable {
         sequence.advance();
 
         final List<Cue> cached = cachedCues();
-        show.accept(cached == null ? latest : cached);
-        if (cached == null) {
+        if (cached != null) {
+            show.accept(cached);
+        } else {
+            // Keep the previous German cue briefly, never flash English between translations.
+            final List<Cue> pending = latest;
             translateLatest();
+            main.postDelayed(() -> {
+                if (!closed && latest == pending && cachedCues() == null) {
+                    show.accept(Collections.emptyList());
+                }
+            }, MAX_TRANSITION_MS);
         }
         warmNext();
     }
@@ -154,7 +166,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
     }
 
     boolean hasPreparedText(final String text) {
-        return cache.get(text) != null;
+        return cache.get(GoldCaptionDisplay.normalizeText(text)) != null;
     }
 
     void setLookahead(final GoldCaptionTimeline timeline, final long currentPositionMs) {
@@ -169,7 +181,8 @@ final class GoldCaptionTranslator implements AutoCloseable {
         }
         final List<Cue> output = new ArrayList<>();
         for (final Cue cue : latest) {
-            final String source = cue.text == null ? "" : cue.text.toString();
+            final String source = cue.text == null ? ""
+                    : GoldCaptionDisplay.normalizeText(cue.text.toString());
             if (source.isBlank() || source.length() > MAX_TEXT_LENGTH) {
                 output.add(cue);
             } else if (cache.containsKey(source)) {
@@ -200,10 +213,12 @@ final class GoldCaptionTranslator implements AutoCloseable {
             translateLatest();
             return;
         }
-        final String text = lookahead.next(positionMs, cache::containsKey);
-        if (text == null) {
+        final String candidate = lookahead.next(positionMs,
+                source -> cache.containsKey(GoldCaptionDisplay.normalizeText(source)));
+        if (candidate == null) {
             return;
         }
+        final String text = GoldCaptionDisplay.normalizeText(candidate);
         try {
             working = true;
             translator.translate(text).addOnCompleteListener(result -> {
@@ -213,7 +228,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
                     final List<Cue> cached = cachedCues();
                     if (cached != null) {
                         if (latest.stream().anyMatch(cue -> cue.text != null
-                                && text.contentEquals(cue.text))) {
+                                && text.equals(GoldCaptionDisplay.normalizeText(cue.text.toString())))) {
                             show.accept(cached);
                         }
                     } else {
@@ -238,7 +253,8 @@ final class GoldCaptionTranslator implements AutoCloseable {
         final List<Task<String>> translations = new ArrayList<>();
         final List<String> sourceTexts = new ArrayList<>();
         for (final Cue cue : cues) {
-            final String text = cue.text == null ? "" : cue.text.toString();
+            final String text = cue.text == null ? ""
+                    : GoldCaptionDisplay.normalizeText(cue.text.toString());
             sourceTexts.add(text);
             if (text.isBlank() || text.length() > MAX_TEXT_LENGTH) {
                 translations.add(Tasks.forResult(null));
@@ -292,6 +308,7 @@ final class GoldCaptionTranslator implements AutoCloseable {
         if (!closed) {
             closed = true;
             sequence.advance();
+            main.removeCallbacksAndMessages(null);
             cache.clear();
             lookahead = null;
             if (lookaheadCall != null) {
