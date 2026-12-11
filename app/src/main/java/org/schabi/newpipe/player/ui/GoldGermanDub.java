@@ -57,6 +57,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 import okhttp3.Call;
@@ -100,6 +101,28 @@ final class GoldGermanDub implements AutoCloseable {
     @Nullable
     private ProgressListener progressListener;
     private boolean seeking;
+    private boolean finishingWindow;
+    @Nullable
+    private Segment finishedTail;
+    private long parkedPosition;
+    private String visibleGerman = "";
+    private Consumer<String> caption = ignored -> { };
+
+    void setCaptionListener(final Consumer<String> listener) {
+        caption = listener;
+    }
+
+    private void showSpoken(final String text) {
+        if (!text.equals(visibleGerman)) {
+            visibleGerman = text;
+            caption.accept(text);
+        }
+    }
+
+    boolean ownsCaptions() {
+        return !closed && audioPrepared && activeSegment != null;
+    }
+
     private boolean mixed;
     private float originalVolume;
     private float activeVolume;
@@ -113,7 +136,7 @@ final class GoldGermanDub implements AutoCloseable {
         this.status = status;
         this.onStopped = onStopped;
         if (durationMs <= 0 || durationMs > GoldDubPlan.MAX_DURATION_MS
-                || this.context.getCacheDir().getUsableSpace() < durationMs * 48 + 16L * 1024 * 1024) {
+                || this.context.getCacheDir().getUsableSpace() < durationMs * 96 + 16L * 1024 * 1024) {
             throw new IOException("Narration duration or space exceeds local limit");
         }
         directory = File.createTempFile("gold-dub-", ".cache", this.context.getCacheDir());
@@ -426,7 +449,11 @@ final class GoldGermanDub implements AutoCloseable {
                 final GoldDubSegments.Window window = windows.get(pick);
                 final File file = new File(directory, "segment-" + pick + ".wav");
                 final List<GoldDubWave.Span> spoken;
-                try (GoldDubWave wave = new GoldDubWave(file, window.end - window.start)) {
+                final List<SpokenLine> germanLines = new ArrayList<>();
+                final long sourceMs = window.end - window.start;
+                final long audioMs;
+                // Bound reserved cache while allowing a long German sentence to finish.
+                try (GoldDubWave wave = new GoldDubWave(file, sourceMs + 120_000L)) {
                     for (int i = window.first; i < window.afterLast; i++) {
                         if (closed || Thread.currentThread().isInterrupted()) {
                             return;
@@ -461,11 +488,7 @@ final class GoldGermanDub implements AutoCloseable {
                             missing++;
                             continue;
                         }
-                        final long next = i + 1 < blocks.size() ? blocks.get(i + 1).fromMs
-                                : durationMs;
                         final long from = block.fromMs - window.start;
-                        final long limit = Math.min(window.end,
-                                Math.min(next, block.toMs + 1400)) - window.start;
                         if (engine.setVoice(germanVoices.get(voiceSlots[i]))
                                 != TextToSpeech.SUCCESS) {
                             engine.setVoice(germanVoices.get(0));
@@ -479,24 +502,19 @@ final class GoldGermanDub implements AutoCloseable {
                             continue;
                         }
                         synthesisErrors = 0;
-                        final float retryRate = wave.addOrRetryRate(phraseFile, from, limit);
-                        boolean included = retryRate == 0;
-                        if (retryRate > 0 && synthesize(engine, translated, i + "-fit", retryRate)) {
-                            // Permit only a small correction when the engine misses its target.
-                            included = wave.add(phraseFile, from, limit, 1.10);
-                        }
-                        if (!included) {
-                            missing++;
-                        }
+                        final GoldDubWave.Span phrase = wave.addNatural(phraseFile, from);
+                        germanLines.add(new SpokenLine(phrase, translated));
                         phraseFile.delete();
                     }
                     spoken = wave.getSpans();
+                    audioMs = Math.max(sourceMs, wave.endMs());
+                    wave.finish(sourceMs);
                 }
                 done[pick] = true;
                 if (spoken.isEmpty()) {
                     file.delete();
                 } else {
-                    final Segment segment = new Segment(window.start, window.end, file, spoken);
+                    final Segment segment = new Segment(window.start, window.end, audioMs, file, spoken, germanLines);
                     segments++;
                     main.post(() -> {
                         if (!closed) {
@@ -586,6 +604,12 @@ final class GoldGermanDub implements AutoCloseable {
                 }
                 return true;
             });
+            audio.setOnCompletionListener(loaded -> {
+                if (!closed && narration == loaded && finishingWindow) {
+                    finishedTail = activeSegment;
+                    releaseTrack();
+                }
+            });
             audio.prepareAsync();
         } catch (final IOException | RuntimeException failure) {
             fail(R.string.gold_dub_playback_failed);
@@ -593,6 +617,8 @@ final class GoldGermanDub implements AutoCloseable {
     }
 
     private void releaseTrack() {
+        final boolean wasFinishing = finishingWindow;
+        finishingWindow = false;
         restoreOriginal();
         final MediaPlayer audio = narration;
         narration = null;
@@ -600,13 +626,25 @@ final class GoldGermanDub implements AutoCloseable {
         audioPrepared = false;
         seeking = false;
         activeSpeed = 1;
+        showSpoken("");
         if (audio != null) {
             audio.release();
+        }
+        // Only undo the pause we own, never a seek or a user pause.
+        if (wasFinishing && !video.getPlayWhenReady()
+                && Math.abs(video.getCurrentPosition() - parkedPosition) < 400) {
+            video.play();
         }
     }
 
     void seek(final long position) {
         requestedPosition = position;
+        if (finishedTail != null && position < finishedTail.end - 220) {
+            finishedTail = null;
+        }
+        if (finishingWindow && Math.abs(position - parkedPosition) >= 400) {
+            releaseTrack();
+        }
         final Segment current = activeSegment;
         final MediaPlayer audio = narration;
         if (current == null || audio == null || !audioPrepared || seeking) {
@@ -636,9 +674,36 @@ final class GoldGermanDub implements AutoCloseable {
         try {
             final long position = video.getCurrentPosition();
             requestedPosition = position;
+            if (finishingWindow && narration != null && activeSegment != null) {
+                if (Math.abs(position - parkedPosition) >= 400 || video.getPlayWhenReady()) {
+                    finishedTail = activeSegment;
+                    releaseTrack();
+                } else {
+                    showSpoken(activeSegment.lineAt(narration.getCurrentPosition()));
+                    main.postDelayed(tick, 60);
+                    return;
+                }
+            }
+            if (audioPrepared && narration != null && activeSegment != null && !seeking
+                    && activeSegment.audioMs > activeSegment.end - activeSegment.start
+                    && video.isPlaying() && position >= activeSegment.end - 220
+                    && narration.getCurrentPosition() < activeSegment.audioMs - 20) {
+                finishingWindow = true;
+                parkedPosition = position;
+                video.pause();
+                if (!narration.isPlaying()) {
+                    narration.start();
+                }
+                showSpoken(activeSegment.lineAt(narration.getCurrentPosition()));
+                main.postDelayed(tick, 60);
+                return;
+            }
             final Map.Entry<Long, Segment> entry = prepared.floorEntry(position);
             final Segment next = entry != null && position < entry.getValue().end
-                    ? entry.getValue() : null;
+                    && entry.getValue() != finishedTail ? entry.getValue() : null;
+            if (finishedTail != null && position >= finishedTail.end) {
+                finishedTail = null;
+            }
             if (next != activeSegment) {
                 openTrack(next);
             }
@@ -650,6 +715,7 @@ final class GoldGermanDub implements AutoCloseable {
                         audio.pause();
                     }
                     restoreOriginal();
+                    showSpoken(next.lineAt(audio.getCurrentPosition()));
                 } else if (seeking
                         || Math.abs(audio.getCurrentPosition() - offset) > DRIFT_LIMIT_MS) {
                     if (audio.isPlaying()) {
@@ -657,7 +723,9 @@ final class GoldGermanDub implements AutoCloseable {
                     }
                     restoreOriginal();
                     seek(position);
+                    showSpoken("");
                 } else {
+                    showSpoken(next.lineAt(audio.getCurrentPosition()));
                     final boolean englishQuiet = GoldDubWave.contains(next.spoken, offset)
                             || GoldDubWave.contains(next.spoken, offset + 120)
                             || GoldDubWave.contains(next.spoken, Math.max(0, offset - 180));
@@ -681,7 +749,7 @@ final class GoldGermanDub implements AutoCloseable {
                 }
             }
             if (!closed) {
-                main.postDelayed(tick, 120);
+                main.postDelayed(tick, 60);
             }
         } catch (final RuntimeException failure) {
             fail(R.string.gold_dub_playback_failed);
@@ -741,18 +809,41 @@ final class GoldGermanDub implements AutoCloseable {
         deleteTemporaryFiles();
     }
 
+    private static final class SpokenLine {
+        final GoldDubWave.Span phrase;
+        final String text;
+
+        SpokenLine(final GoldDubWave.Span phrase, final String text) {
+            this.phrase = phrase;
+            this.text = text;
+        }
+    }
+
     private static final class Segment {
         final long start;
         final long end;
+        final long audioMs;
         final File file;
         final List<GoldDubWave.Span> spoken;
+        final List<SpokenLine> germanLines;
 
-        Segment(final long start, final long end, final File file,
-                final List<GoldDubWave.Span> spoken) {
+        Segment(final long start, final long end, final long audioMs, final File file,
+                final List<GoldDubWave.Span> spoken, final List<SpokenLine> germanLines) {
             this.start = start;
             this.end = end;
+            this.audioMs = audioMs;
             this.file = file;
             this.spoken = spoken;
+            this.germanLines = germanLines;
+        }
+
+        String lineAt(final long position) {
+            for (final SpokenLine line : germanLines) {
+                if (position >= line.phrase.fromMs && position < line.phrase.toMs) {
+                    return line.text;
+                }
+            }
+            return "";
         }
     }
 

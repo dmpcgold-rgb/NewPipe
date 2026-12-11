@@ -14,7 +14,7 @@ final class GoldCaptionDisplay {
     private static final CaptionStyleCompat CONTRAST = new CaptionStyleCompat(
             Color.WHITE, 0xDE000000, Color.TRANSPARENT,
             CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK,
-            Typeface.create("sans-serif", Typeface.NORMAL));
+            Typeface.create("sans-serif-light", Typeface.NORMAL));
 
     private GoldCaptionDisplay() {
     }
@@ -24,10 +24,10 @@ final class GoldCaptionDisplay {
         view.setStyle(CONTRAST);
         view.setBottomPaddingFraction(0.045f);
         if (popup) {
-            view.setFractionalTextSize(0.056f * captionScale);
+            view.setFractionalTextSize(0.048f * captionScale);
         } else {
             // The compact portrait player must not scale the font down with video height.
-            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * captionScale);
+            view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * captionScale);
         }
     }
 
@@ -37,6 +37,30 @@ final class GoldCaptionDisplay {
 
     static Cue translatedCue(final String text) {
         return providerCue(normalizeText(text));
+    }
+
+    static Cue spokenSentence(final String text) {
+        return providerCue(wrapSentence(normalizeText(text)));
+    }
+
+    // Keep every word. Wrap on word boundaries rather than splitting a German compound.
+    private static String wrapSentence(final String input) {
+        final StringBuilder output = new StringBuilder(input.length() + 8);
+        int width = 0;
+        for (final String word : input.split(" ")) {
+            if (width > 0) {
+                if (width + 1 + word.length() > 40) {
+                    output.append('\n');
+                    width = 0;
+                } else {
+                    output.append(' ');
+                    width++;
+                }
+            }
+            output.append(word);
+            width += word.length();
+        }
+        return output.toString();
     }
 
     static Cue providerCue(final String text) {

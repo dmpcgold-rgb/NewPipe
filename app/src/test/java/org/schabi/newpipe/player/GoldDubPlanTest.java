@@ -84,6 +84,36 @@ public final class GoldDubPlanTest {
     }
 
     @Test
+    public void fullNaturalPhrasesQueueWithoutOverlapAndRetainTheTail() throws Exception {
+        final File input = File.createTempFile("voice-natural", ".wav");
+        final File output = File.createTempFile("voice-track", ".wav");
+        try {
+            fixture(input, 1000, 1200);
+            try (GoldDubWave wave = new GoldDubWave(output, 10000)) {
+                final GoldDubWave.Span first = wave.addNatural(input, 200);
+                assertEquals(200, first.fromMs);
+                assertEquals(1200, first.toMs);
+                fixture(input, 1100, 1500);
+                final GoldDubWave.Span second = wave.addNatural(input, 400);
+                assertEquals(1200, second.fromMs);
+                assertEquals(2300, second.toMs);
+                wave.finish(1000);
+            }
+            try (RandomAccessFile wav = new RandomAccessFile(output, "r")) {
+                assertEquals(44 + 2300 * 48, wav.length());
+                sample(wav, 199, 0);
+                sample(wav, 200, 1200);
+                sample(wav, 1199, 1200);
+                sample(wav, 1200, 1500);
+                sample(wav, 2299, 1500);
+            }
+        } finally {
+            input.delete();
+            output.delete();
+        }
+    }
+
+    @Test
     public void shortOverrunFitsButOversizedLineKeepsOriginalAndLaterLinePlays() throws Exception {
         final File input = File.createTempFile("voice-overrun", ".wav");
         final File output = File.createTempFile("voice-track", ".wav");

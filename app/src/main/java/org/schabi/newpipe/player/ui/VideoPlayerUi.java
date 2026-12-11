@@ -1324,7 +1324,11 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
         goldEnglishCaption = englishCaption;
         goldCaptionVideo = info.get().getUrl();
-        goldCaptionTranslator = new GoldCaptionTranslator(context, binding.subtitleView::setCues,
+        goldCaptionTranslator = new GoldCaptionTranslator(context, cues -> {
+            if (goldGermanDub == null || !goldGermanDub.ownsCaptions()) {
+                binding.subtitleView.setCues(cues);
+            }
+        },
                 () -> {
                     if (goldEnglishSelected) {
                         binding.captionTextView.setText(R.string.gold_caption_german);
@@ -1622,6 +1626,15 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                         buildAudioTrackMenu();
                     });
             goldGermanDub.setProgressListener(this::showGoldDubProgress);
+            goldGermanDub.setCaptionListener(line -> {
+                if (goldCaptionTranslator != null && goldEnglishSelected) {
+                    GoldCaptionDisplay.apply(binding.subtitleView,
+                            PlayerHelper.getCaptionScale(context), this instanceof PopupPlayerUi);
+                    goldCaptionStyleActive = true;
+                    binding.subtitleView.setCues(line.isEmpty() ? Collections.emptyList()
+                            : Collections.singletonList(GoldCaptionDisplay.spokenSentence(line)));
+                }
+            });
             buildAudioTrackMenu();
             goldGermanDub.start(subtitle.getContent(), subtitle.getFormat().getMimeType(),
                     "de".equals(subtitle.getLocale().getLanguage()),
@@ -1784,7 +1797,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             if (!player.exoPlayerIsNull()) {
                 goldCaptionTranslator.updatePosition(player.getExoPlayer().getCurrentPosition());
             }
-            goldCaptionTranslator.render(cues);
+            if (goldGermanDub == null || !goldGermanDub.ownsCaptions()) {
+                goldCaptionTranslator.render(cues);
+            }
         } else {
             if (goldCaptionTranslator != null) {
                 goldCaptionTranslator.render(Collections.emptyList());

@@ -46,7 +46,7 @@ if ! timeout 260 adb shell am instrument -w -r "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -F 'PASS: German progress displays percent and minutes/seconds.' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -F 'PASS: first dubbing window is bounded and prioritizes playback.' "$RUNNER_TEMP/gold-runtime-test.txt" \
-    || ! grep -F 'PASS: measured German speech requests one bounded rate adjustment.' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -F 'PASS: full natural narration extends its window and captions preserve every word.' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -Fx 'OK (12 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/gold-runtime-test.txt"; then
   adb logcat -d -s GoldCaptions AndroidRuntime

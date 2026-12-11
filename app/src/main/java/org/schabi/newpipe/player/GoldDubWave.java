@@ -73,7 +73,7 @@ public final class GoldDubWave implements Closeable {
 
     public boolean add(final File wav, final long startMs, final long limitMs,
                        final double maxCompression) throws IOException {
-        return fit(wav, startMs, limitMs, maxCompression) == 0;
+        return fit(wav, startMs, limitMs, maxCompression, false) == 0;
     }
 
     /**
@@ -83,11 +83,34 @@ public final class GoldDubWave implements Closeable {
      */
     public float addOrRetryRate(final File wav, final long startMs, final long limitMs)
             throws IOException {
-        return fit(wav, startMs, limitMs, 1.02);
+        return fit(wav, startMs, limitMs, 1.02, false);
+    }
+
+    /** Append the full utterance at native tempo, after any previous utterance. */
+    public Span addNatural(final File wav, final long startMs) throws IOException {
+        final long start = Math.max(startMs * RATE / 1000, writtenSamples);
+        if (fit(wav, startMs, durationMs, 1, true) != 0) {
+            throw new IOException("Narration exceeds the local storage bound");
+        }
+        return new Span(start * 1000 / RATE, endMs());
+    }
+
+    public long endMs() {
+        return (writtenSamples * 1000 + RATE - 1) / RATE;
+    }
+
+    /** Trim unused reserved space without losing a tail that outlasts the video. */
+    public void finish(final long minimumMs) throws IOException {
+        final long samples = Math.max(writtenSamples, minimumMs * RATE / 1000);
+        output.setLength(HEADER + samples * 2);
+        output.seek(4);
+        u32((int) (36 + samples * 2));
+        output.seek(40);
+        u32((int) (samples * 2));
     }
 
     private float fit(final File wav, final long startMs, final long limitMs,
-                      final double maxCompression) throws IOException {
+                      final double maxCompression, final boolean natural) throws IOException {
         try (RandomAccessFile in = new RandomAccessFile(wav, "r")) {
             if (in.readInt() != 0x52494646 || Integer.reverseBytes(in.readInt()) < 36
                     || in.readInt() != 0x57415645) {
@@ -136,7 +159,7 @@ public final class GoldDubWave implements Closeable {
             final long destination = Math.max(source, writtenSamples);
             final long limit = Math.min(durationMs, limitMs) * RATE / 1000;
             final int count = (int) Math.min(normalCount, limit - destination);
-            if (count <= 0 || destination - source > RATE * 2) {
+            if (count <= 0 || (!natural && destination - source > RATE * 2)) {
                 return -1;
             }
             if (normalCount > count * maxCompression) {
@@ -206,8 +229,8 @@ public final class GoldDubWave implements Closeable {
     }
 
     public static final class Span {
-        final long fromMs;
-        final long toMs;
+        public final long fromMs;
+        public final long toMs;
 
         Span(final long fromMs, final long toMs) {
             this.fromMs = fromMs;

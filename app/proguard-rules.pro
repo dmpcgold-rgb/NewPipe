@@ -86,6 +86,7 @@
     static void apply(...);
     static com.google.android.exoplayer2.text.Cue translatedCue(java.lang.String);
     static com.google.android.exoplayer2.text.Cue providerCue(java.lang.String);
+    static *** spokenSentence(java.lang.String);
 }
 
 -keep class org.schabi.newpipe.player.ui.GoldCaptionLookahead {
@@ -116,6 +117,8 @@
     public <init>(java.io.File, long);
     public void add(java.io.File, long);
     public float addOrRetryRate(java.io.File, long, long);
+    public *** addNatural(java.io.File, long);
+    public void finish(long);
     public boolean add(java.io.File, long, long);
     public void close();
 }

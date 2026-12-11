@@ -60,7 +60,7 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: local rolling caption emits only the fresh part.\n"
                     + "PASS: rolling lines advance, clear and cannot replay before a seek.\n"
                     + "PASS: prepared narration is playable and timed in Android.\n"
-                    + "PASS: measured German speech requests one bounded rate adjustment.\n"
+                    + "PASS: full natural narration extends its window and captions preserve every word.\n"
                     + "PASS: local narration is excluded when YouTube offers German audio.\n"
                     + "PASS: explicit speaker cues preserved and incomplete German source "
                     + "rejected.\n"
@@ -504,6 +504,28 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             } finally {
                 decoder.release();
             }
+            // The spoken text and the visible line retain every word even at a hard slot boundary.
+            final Object natural = targetClass("org.schabi.newpipe.player.GoldDubWave")
+                    .getDeclaredConstructor(File.class, long.class).newInstance(output, 4000L);
+            try {
+                invoke(natural, "addNatural", input, 1500L);
+                invoke(natural, "addNatural", input, 1600L);
+                invoke(natural, "finish", 1800L);
+            } finally {
+                invoke(natural, "close");
+            }
+            assertTrue("Two full 500 ms lines extend beyond the 1800 ms base window",
+                    output.length() == 44 + 2500 * 48);
+            final String spoken = "Dieser ganze deutsche Satz bleibt ohne Kürzung erhalten, "
+                    + "auch wenn das Original kürzer war.";
+            final Class<?> display = targetClass("org.schabi.newpipe.player.ui.GoldCaptionDisplay");
+            final Method sentence = display.getDeclaredMethod("spokenSentence", String.class);
+            sentence.setAccessible(true);
+            final Object rendered = sentence.invoke(null, spoken);
+            final String displayed = textOf(Collections.singletonList(rendered));
+            assertTrue("Caption text must equal the text sent to speech synthesis",
+                    spoken.equals(displayed.replace('\n', ' ')));
+            assertTrue("Long speech should wrap without removal", displayed.contains("\n"));
         } finally {
             input.delete();
             output.delete();
