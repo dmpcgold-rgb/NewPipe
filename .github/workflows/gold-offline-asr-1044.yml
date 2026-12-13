@@ -100,12 +100,15 @@ jobs:
             org.schabi.newpipe.player.GoldDubSegmentsTest \
             org.schabi.newpipe.player.GoldDubSpeakersTest \
             org.schabi.newpipe.player.GoldDubEligibilityTest
-      - name: Set up Android SDK command line
-        uses: android-actions/setup-android@v3
       - name: Set up Android native toolchain and verified speech models
         run: |
-          sdkmanager --install 'ndk;28.2.13676358' 'cmake;3.22.1'
-          command -v ffmpeg
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install 'ndk;28.2.13676358' 'cmake;3.22.1'
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           bash .github/scripts/gold-offline-asr-assets.sh
       - name: Build signed Gold release APK
         run: ./gradlew :app:assembleRelease -PgoldOfflineAsr -DpackageSuffix=.gold --stacktrace
