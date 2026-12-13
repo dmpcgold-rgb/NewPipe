@@ -1115,4 +1115,8 @@
     <string name="gold_dub_progress_eta">Whole video: %1$d%% · about %2$d min %3$02d sec left</string>
     <string name="gold_dub_progress_finishing" formatted="false">Whole video: 99% · Finishing</string>
     <string name="gold_dub_progress_ready" formatted="false">Whole video: 100% · Ready</string>
+    <string name="gold_asr_prepare">Prepare German from audio</string>
+    <string name="gold_asr_failed">Could not recognize the selected audio track on this device.</string>
+    <string name="gold_asr_language">The detected language is not supported for German translation.</string>
+    <string name="gold_asr_no_speech">No intelligible speech detected. Original audio remains active.</string>
 </resources>

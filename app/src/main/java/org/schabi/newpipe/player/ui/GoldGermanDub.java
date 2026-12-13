@@ -31,6 +31,7 @@ import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.nl.translate.TranslateLanguage;
 import com.google.mlkit.nl.translate.Translator;
 
 import org.schabi.newpipe.R;
@@ -47,7 +48,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -97,6 +97,7 @@ final class GoldGermanDub implements AutoCloseable {
     private PopupWindow voicePicker;
     private Map<String, Integer> chosenVoices = Collections.emptyMap();
     private boolean ready;
+    private boolean offlineRecognition;
     private Runnable onFirstReady = () -> { };
     private long lastProgressMs = -1000;
     @Nullable
@@ -223,6 +224,179 @@ final class GoldGermanDub implements AutoCloseable {
             });
         } catch (final RuntimeException failure) {
             fail(R.string.gold_dub_track_missing);
+        }
+    }
+
+    boolean isOfflineRecognition() {
+        return offlineRecognition;
+    }
+
+    private boolean cancelled() {
+        return closed || Thread.currentThread().isInterrupted();
+    }
+
+    void startOfflineRecognition(final String selectedAudioUrl) {
+        offlineRecognition = true;
+        try {
+            main.postDelayed(initTimeout, 10000);
+            voice = new TextToSpeech(context, code -> main.post(() -> {
+                if (closed) {
+                    return;
+                }
+                main.removeCallbacks(initTimeout);
+                try {
+                    final TextToSpeech engine = voice;
+                    if (code != TextToSpeech.SUCCESS || engine == null || !configureVoice(engine)) {
+                        fail(R.string.gold_dub_voice_missing);
+                        return;
+                    }
+                    requestedPosition = video.getCurrentPosition();
+                    worker = new Thread(() -> createRecognizedTrack(selectedAudioUrl, engine),
+                            "GoldDubOfflineRecognition");
+                    worker.setPriority(Thread.NORM_PRIORITY - 1);
+                    worker.start();
+                    main.post(tick);
+                } catch (final RuntimeException failure) {
+                    fail(R.string.gold_asr_failed);
+                }
+            }));
+        } catch (final RuntimeException failure) {
+            fail(R.string.gold_dub_voice_missing);
+        }
+    }
+
+    private void createRecognizedTrack(final String url, final TextToSpeech engine) {
+        Translator local = null;
+        int phase = R.string.gold_asr_failed;
+        int rendered = 0;
+        int missing = 0;
+        String language = "";
+        final long began = SystemClock.elapsedRealtime();
+        final int total = (int) ((durationMs + GoldOfflineAsr.WINDOW_MS - 1)
+                / GoldOfflineAsr.WINDOW_MS);
+        final boolean[] done = new boolean[total];
+        try (GoldOfflineAsr model = new GoldOfflineAsr(context, directory, this::cancelled);
+             GoldSelectedAudio media = new GoldSelectedAudio(
+                     new GoldSelectedAudio.Ranges(url, this::cancelled), this::cancelled)) {
+            for (int processed = 0; processed < total && !cancelled(); processed++) {
+                int next = (int) Math.min(total - 1, Math.max(0,
+                        requestedPosition / GoldOfflineAsr.WINDOW_MS));
+                for (int attempt = 0; done[next] && attempt < total; attempt++) {
+                    next = (next + 1) % total;
+                }
+                final long from = next * GoldOfflineAsr.WINDOW_MS;
+                final long until = Math.min(durationMs, from + GoldOfflineAsr.WINDOW_MS);
+                final long input = Math.max(0, from - GoldOfflineAsr.CONTEXT_MS);
+                final long end = Math.min(durationMs, until + GoldOfflineAsr.CONTEXT_MS);
+                phase = R.string.gold_asr_failed;
+                final GoldOfflineAsr.Batch batch = model.recognize(media.read(input, end),
+                        language, this::cancelled);
+                final List<GoldDubPlan.Block> blocks = batch.blocks(input, from, until, durationMs);
+                if (!blocks.isEmpty() && language.isEmpty()) {
+                    final String supported = TranslateLanguage.fromLanguageTag(batch.language);
+                    if (supported == null) {
+                        main.post(() -> fail(R.string.gold_asr_language));
+                        return;
+                    }
+                    language = batch.language;
+                    if (!TranslateLanguage.GERMAN.equals(supported)) {
+                        phase = R.string.gold_dub_model_failed;
+                        local = GoldCaptionTranslator.openTranslator(context, supported);
+                        Tasks.await(local.downloadModelIfNeeded(new DownloadConditions.Builder()
+                                .requireWifi().build()), 120, TimeUnit.SECONDS);
+                    }
+                }
+                final List<GoldDubSegments.Window> windows = GoldDubSegments.plan(
+                        blocks, until, requestedPosition);
+                final boolean[] built = new boolean[windows.size()];
+                int pick;
+                while (!cancelled() && (pick = GoldDubSegments.next(windows, built,
+                        requestedPosition)) != -1) {
+                    final GoldDubSegments.Window window = windows.get(pick);
+                    final File file = new File(directory, "asr-" + next + "-" + pick + ".wav");
+                    final List<SpokenLine> lines = new ArrayList<>();
+                    final long sourceMs = window.end - window.start;
+                    final Segment segment;
+                    try (GoldDubWave wave = new GoldDubWave(file, sourceMs + 120_000L)) {
+                        for (int i = window.first; i < window.afterLast; i++) {
+                            if (cancelled()) {
+                                return;
+                            }
+                            final GoldDubPlan.Block block = blocks.get(i);
+                            phase = R.string.gold_dub_model_failed;
+                            final String translated = local == null ? block.text
+                                    : Tasks.await(local.translate(block.text),
+                                            20, TimeUnit.SECONDS);
+                            phase = R.string.gold_dub_synthesis_failed;
+                            if (translated == null || translated.isBlank()
+                                    || translated.length() > TextToSpeech.getMaxSpeechInputLength()
+                                    || !synthesize(engine, translated,
+                                            "asr-" + next + "-" + i, 1f)) {
+                                missing++;
+                                continue;
+                            }
+                            final GoldDubWave.Span phrase = wave.addNatural(phraseFile,
+                                    block.fromMs - window.start);
+                            lines.add(new SpokenLine(phrase, translated));
+                            phraseFile.delete();
+                        }
+                        final long audioMs = Math.max(sourceMs, wave.endMs());
+                        wave.finish(sourceMs);
+                        segment = new Segment(window.start, window.end, audioMs, file,
+                                wave.getSpans(), lines);
+                    }
+                    built[pick] = true;
+                    if (lines.isEmpty()) {
+                        file.delete();
+                    } else {
+                        rendered++;
+                        main.post(() -> {
+                            if (!closed) {
+                                prepared.put(segment.start, segment);
+                            }
+                        });
+                    }
+                }
+                done[next] = true;
+                if (processed + 1 < total) {
+                    reportProgress(total, processed + 1, began);
+                }
+            }
+            if (!cancelled()) {
+                final boolean partial = missing > 0;
+                final boolean success = rendered > 0;
+                main.post(() -> {
+                    if (closed) {
+                        return;
+                    }
+                    if (!success) {
+                        fail(R.string.gold_asr_no_speech);
+                    } else {
+                        emitProgress(partial ? 101 : 100, 0);
+                        status.accept(partial ? R.string.gold_dub_partial : R.string.gold_dub_ready);
+                    }
+                });
+            }
+        } catch (final InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        } catch (final Exception | LinkageError failure) {
+            final int reason = phase;
+            final boolean canContinue = rendered > 0;
+            main.post(() -> {
+                if (!closed && canContinue) {
+                    emitProgress(101, 0);
+                    status.accept(R.string.gold_dub_partial);
+                } else if (!closed) {
+                    fail(reason);
+                }
+            });
+        } finally {
+            if (local != null) {
+                local.close();
+            }
+            if (closed) {
+                deleteTemporaryFiles();
+            }
         }
     }
 

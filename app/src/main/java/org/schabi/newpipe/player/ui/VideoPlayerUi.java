@@ -67,6 +67,7 @@ import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.stream.AudioStream;
+import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.stream.StreamSegment;
@@ -1230,7 +1231,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .flatMap(MediaItemTag::getMaybeAudioTrack)
                 .map(MediaItemTag.AudioTrack::getAudioStreams)
                 .orElse(Collections.emptyList());
-        final boolean germanDubAvailable = findGoldDubSubtitle().isPresent();
+        final boolean germanDubAvailable = findGoldDubSubtitle().isPresent()
+                || findGoldAsrAudio().isPresent();
         if (!germanDubAvailable && goldGermanDub != null) {
             stopGoldDub();
         }
@@ -1242,10 +1244,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
         if (germanDubAvailable) {
             audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, GOLD_DUB_MENU_ITEM,
-                    Menu.NONE, goldGermanDub == null ? R.string.gold_dub_prepare
-                            : R.string.gold_dub_original);
-            audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, GOLD_DUB_VOICES_MENU_ITEM,
-                    Menu.NONE, R.string.gold_dub_voices);
+                    Menu.NONE, goldGermanDub != null ? R.string.gold_dub_original
+                            : findGoldDubSubtitle().isPresent() ? R.string.gold_dub_prepare
+                            : R.string.gold_asr_prepare);
+            if (findGoldDubSubtitle().isPresent()) {
+                audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, GOLD_DUB_VOICES_MENU_ITEM,
+                        Menu.NONE, R.string.gold_dub_voices);
+            }
         }
 
         // Include audio embedded in a combined video stream. Otherwise a separate auto-dub
@@ -1544,13 +1549,29 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 (extracted != null && !extracted.isEmpty()) || !current.isEmpty(), german);
     }
 
+    private boolean allowsGoldDubForPlayer(final StreamInfo info) {
+        return context.getPackageName().endsWith(".gold")
+                && this instanceof MainPlayerUi && allowsGoldDub(info)
+                && info.getDuration() > 0
+                && info.getDuration() <= GoldDubPlan.MAX_DURATION_MS / 1000;
+    }
+
+    private Optional<org.schabi.newpipe.extractor.stream.Stream> findGoldAsrAudio() {
+        if (!player.getCurrentStreamInfo().filter(this::allowsGoldDubForPlayer).isPresent()
+                || !GoldOfflineAsr.available(context)) {
+            return Optional.empty();
+        }
+        final Optional<? extends org.schabi.newpipe.extractor.stream.Stream> audio =
+                player.isUsingEmbeddedVideoAudio() ? player.getSelectedVideoStream()
+                        : player.getSelectedAudioStream();
+        return audio.filter(stream -> stream.getDeliveryMethod() == DeliveryMethod.PROGRESSIVE_HTTP
+                && stream.isUrl() && stream.getContent().startsWith("https://"))
+                .map(stream -> stream);
+    }
+
     private Optional<SubtitlesStream> findGoldDubSubtitle() {
-        return player.getCurrentStreamInfo()
-                .filter(info -> context.getPackageName().endsWith(".gold")
-                        && this instanceof MainPlayerUi && allowsGoldDub(info)
-                        && info.getDuration() > 0
-                        && info.getDuration() <= GoldDubPlan.MAX_DURATION_MS / 1000
-                        && info.getSubtitles() != null)
+        return player.getCurrentStreamInfo().filter(this::allowsGoldDubForPlayer)
+                .filter(info -> info.getSubtitles() != null)
                 .flatMap(info -> info.getSubtitles().stream().filter(caption -> caption.isUrl()
                         && caption.getFormat() != null && caption.getContent().startsWith("https://")
                         && GoldCaptionLookahead.supports(caption.getFormat().getMimeType())
@@ -1570,6 +1591,10 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.goldDubProgress.setVisibility(View.GONE);
         if (active != null) {
             active.close();
+            if (active.isOfflineRecognition()) {
+                binding.subtitleView.setCues(Collections.emptyList());
+                restoreStandardCaptionStyle();
+            }
         }
     }
 
@@ -1618,11 +1643,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
         final Optional<SubtitlesStream> source = findGoldDubSubtitle();
         final Optional<StreamInfo> info = player.getCurrentStreamInfo();
-        if (source.isEmpty() || info.isEmpty() || player.exoPlayerIsNull()) {
+        final Optional<org.schabi.newpipe.extractor.stream.Stream> audio = source.isPresent()
+                ? Optional.empty() : findGoldAsrAudio();
+        if ((source.isEmpty() && audio.isEmpty()) || info.isEmpty() || player.exoPlayerIsNull()) {
             Toast.makeText(context, R.string.gold_dub_track_missing, Toast.LENGTH_LONG).show();
             return;
         }
-        final SubtitlesStream subtitle = source.get();
         try {
             goldDubVideo = info.get().getUrl();
             goldGermanDub = new GoldGermanDub(context, player.getExoPlayer(),
@@ -1644,7 +1670,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 }
             });
             goldGermanDub.setCaptionListener(line -> {
-                if (goldCaptionTranslator != null && goldEnglishSelected) {
+                if ((goldCaptionTranslator != null && goldEnglishSelected)
+                        || (goldGermanDub != null && goldGermanDub.isOfflineRecognition())) {
                     GoldCaptionDisplay.apply(binding.subtitleView,
                             PlayerHelper.getCaptionScale(context), this instanceof PopupPlayerUi);
                     goldCaptionStyleActive = true;
@@ -1652,10 +1679,15 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                             : Collections.singletonList(GoldCaptionDisplay.spokenSentence(line)));
                 }
             });
+            if (source.isPresent()) {
+                final SubtitlesStream subtitle = source.get();
+                goldGermanDub.start(subtitle.getContent(), subtitle.getFormat().getMimeType(),
+                        "de".equals(subtitle.getLocale().getLanguage()),
+                        chooseVoices ? binding.audioTrackTextView : null);
+            } else {
+                goldGermanDub.startOfflineRecognition(audio.get().getContent());
+            }
             buildAudioTrackMenu();
-            goldGermanDub.start(subtitle.getContent(), subtitle.getFormat().getMimeType(),
-                    "de".equals(subtitle.getLocale().getLanguage()),
-                    chooseVoices ? binding.audioTrackTextView : null);
         } catch (final IOException | RuntimeException failure) {
             stopGoldDub();
             buildAudioTrackMenu();
@@ -1805,6 +1837,10 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void onCues(@NonNull final List<Cue> cues) {
         super.onCues(cues);
+        if (goldGermanDub != null && goldGermanDub.isOfflineRecognition()
+                && goldGermanDub.ownsCaptions()) {
+            return;
+        }
         if (goldCaptionTranslator != null && goldEnglishSelected) {
             if (!goldCaptionStyleActive) {
                 GoldCaptionDisplay.apply(binding.subtitleView, PlayerHelper.getCaptionScale(context),

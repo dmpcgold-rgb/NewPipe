@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.media.MediaPlayer;
+import android.media.MediaDataSource;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -13,11 +14,15 @@ import android.view.View;
 import android.content.Context;
 import android.content.res.Configuration;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -30,9 +35,13 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Framework-only runner: no test libraries can shadow dependencies of the release APK. */
 public final class GoldCaptionRuntimeTest extends Instrumentation {
+    private boolean offlineAsrRequested;
+
     @Override
     public void onCreate(final Bundle arguments) {
         super.onCreate(arguments);
+        offlineAsrRequested = arguments != null
+                && "true".equals(arguments.getString("goldOfflineAsr"));
         start();
     }
 
@@ -52,6 +61,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             stockGermanAudioTakesPriorityOverLocalNarration();
             germanProgressShowsPercentMinutesAndSeconds();
             firstNarrationWindowPrioritizesPlayback();
+            if (offlineAsrRequested) {
+                offlineRecognitionUsesMediaAudio();
+            }
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -66,12 +78,82 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "rejected.\n"
                     + "PASS: German progress displays percent and minutes/seconds.\n"
                     + "PASS: first dubbing window is bounded and prioritizes playback.\n"
-                    + "OK (12 tests)\n");
+                    + (offlineAsrRequested
+                    ? "PASS: actual AAC media decoded into offline timed speech and silence.\n"
+                            + "OK (13 tests)\n" : "OK (12 tests)\n"));
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
             result.putString("stream", "\nCaption instrumentation failed: " + failure + "\n");
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void offlineRecognitionUsesMediaAudio() throws Exception {
+        final Context app = getTargetContext();
+        final File directory = new File(app.getCacheDir(), "gold-offline-asr-fixture");
+        assertTrue("ASR test cache exists", directory.isDirectory() || directory.mkdirs());
+        final File file = new File(directory, "fixture.m4a");
+        try (InputStream input = getContext().getAssets().open("asr-fixture.m4a");
+             FileOutputStream out = new FileOutputStream(file)) {
+            final byte[] buffer = new byte[16384];
+            int n;
+            while ((n = input.read(buffer)) != -1) out.write(buffer, 0, n);
+        }
+        final Class<?> audioClass = targetClass("org.schabi.newpipe.player.ui.GoldSelectedAudio");
+        final Constructor<?> audioConstructor = audioClass.getDeclaredConstructor(
+                MediaDataSource.class, BooleanSupplier.class);
+        audioConstructor.setAccessible(true);
+        final Class<?> recognizer = targetClass("org.schabi.newpipe.player.ui.GoldOfflineAsr");
+        final Constructor<?> modelConstructor = recognizer.getDeclaredConstructor(
+                Context.class, File.class, BooleanSupplier.class);
+        modelConstructor.setAccessible(true);
+        final BooleanSupplier running = () -> false;
+        final RandomAccessFile raw = new RandomAccessFile(file, "r");
+        final MediaDataSource input = new MediaDataSource() {
+            @Override
+            public int readAt(final long position, final byte[] buffer,
+                              final int offset, final int size) throws IOException {
+                raw.seek(position);
+                return raw.read(buffer, offset, size);
+            }
+
+            @Override
+            public long getSize() throws IOException {
+                return raw.length();
+            }
+
+            @Override
+            public void close() throws IOException {
+                raw.close();
+            }
+        };
+        try (AutoCloseable audio = (AutoCloseable) audioConstructor.newInstance(input, running);
+             AutoCloseable model = (AutoCloseable) modelConstructor.newInstance(app, directory,
+                     running)) {
+            final float[] silence = (float[]) invoke(audio, "read", 0L, 3000L);
+            assertTrue("Decoded mono 16 kHz audio shape", silence.length == 48000);
+            final Object quiet = invoke(model, "recognize", silence, "", running);
+            final List<?> quietCues =
+                    (List<?>) invoke(quiet, "blocks", 0L, 0L, 3000L, 16000L);
+            assertTrue("Silence produces no hallucinated speech", quietCues.isEmpty());
+            final float[] sound = (float[]) invoke(audio, "read", 3000L, 16000L);
+            final Object speech = invoke(model, "recognize", sound, "", running);
+            final List<?> cues =
+                    (List<?>) invoke(speech, "blocks", 3000L, 3000L, 16000L, 16000L);
+            final StringBuilder recognized = new StringBuilder();
+            for (final Object cue : cues) {
+                recognized.append(cue.getClass().getField("text").get(cue)).append(' ');
+                assertTrue("Cue time stays in video timeline",
+                        cue.getClass().getField("fromMs").getLong(cue) >= 3000);
+            }
+            assertTrue("Whisper transcribes actual audio into recognizable English: " + recognized,
+                    recognized.toString().toLowerCase(Locale.ROOT).contains("country"));
+            assertTrue("Complete recognizable final phrase reaches the timed transcript",
+                    recognized.toString().toLowerCase(Locale.ROOT).contains("for your country"));
+        } finally {
+            file.delete();
+            directory.delete();
         }
     }
 

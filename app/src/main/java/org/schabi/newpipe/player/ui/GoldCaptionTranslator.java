@@ -79,12 +79,17 @@ final class GoldCaptionTranslator implements AutoCloseable {
     private List<Cue> latestOriginal = Collections.emptyList();
 
     static synchronized Translator openTranslator(@NonNull final Context context) {
+        return openTranslator(context, TranslateLanguage.ENGLISH);
+    }
+
+    static synchronized Translator openTranslator(@NonNull final Context context,
+                                                  final String sourceLanguage) {
         if (!mlKitInitialized) {
             MlKit.initialize(context.getApplicationContext());
             mlKitInitialized = true;
         }
         return Translation.getClient(new TranslatorOptions.Builder()
-                .setSourceLanguage(TranslateLanguage.ENGLISH)
+                .setSourceLanguage(sourceLanguage)
                 .setTargetLanguage(TranslateLanguage.GERMAN)
                 .build());
     }

@@ -31,6 +31,7 @@ kotlin {
     jvmToolchain(21)
 }
 
+val goldOfflineAsr = providers.gradleProperty("goldOfflineAsr").isPresent
 val goldRuntimeTest = providers.gradleProperty("goldRuntimeTest").isPresent
 
 configure<ApplicationExtension> {
@@ -40,6 +41,16 @@ configure<ApplicationExtension> {
         }
     }
     namespace = NEWPIPE_APPLICATION_ID_OLD
+    if (goldOfflineAsr) {
+        ndkVersion = "28.2.13676358"
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
+        defaultConfig.externalNativeBuild.cmake.abiFilters("arm64-v8a", "x86_64")
+    }
     if (goldRuntimeTest) {
         testBuildType = "release"
     }
@@ -135,6 +146,9 @@ configure<ApplicationExtension> {
     }
 
     sourceSets {
+        if (goldOfflineAsr) {
+            getByName("main").assets.directories += "$projectDir/build/gold-asr-assets"
+        }
         getByName("androidTest") {
             if (goldRuntimeTest) {
                 // Only the caption smoke test belongs in the minified release test APK.

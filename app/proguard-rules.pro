@@ -96,12 +96,15 @@
 
 -keep class org.schabi.newpipe.player.GoldCaptionTimeline {
     java.util.List activeAt(long);
+    public boolean hasText();
     public java.util.List dubBlocks(long);
     public boolean covers(org.schabi.newpipe.player.GoldCaptionTimeline, long);
 }
 
 -keepclassmembers class org.schabi.newpipe.player.GoldDubPlan$Block {
     public java.lang.String speaker;
+    public java.lang.String text;
+    public long fromMs;
 }
 
 # Test the actual retained rolling presentation state in the signed APK.
@@ -140,3 +143,9 @@
     public int first;
     public int afterLast;
 }
+
+
+# Offline ASR native entry points and release-only integration test.
+-keep class org.schabi.newpipe.player.ui.GoldOfflineAsr { *; }
+-keep class org.schabi.newpipe.player.ui.GoldOfflineAsr$Batch { *; }
+-keep class org.schabi.newpipe.player.ui.GoldSelectedAudio { *; }

@@ -1031,4 +1031,8 @@
     <string name="gold_dub_progress_eta">Ganze Folge: %1$d %% · noch ca. %2$d Min. %3$02d Sek.</string>
     <string name="gold_dub_progress_finishing" formatted="false">Ganze Folge: 99 % · Wird fertiggestellt</string>
     <string name="gold_dub_progress_ready" formatted="false">Ganze Folge: 100 % · Bereit</string>
+    <string name="gold_asr_prepare">Deutsch aus Tonspur vorbereiten</string>
+    <string name="gold_asr_failed">Die ausgewählte Tonspur konnte nicht auf dem Gerät erkannt werden.</string>
+    <string name="gold_asr_language">Die erkannte Sprache wird für die deutsche Übersetzung nicht unterstützt.</string>
+    <string name="gold_asr_no_speech">Keine verständliche Sprache in der Tonspur erkannt. Der Originalton bleibt aktiv.</string>
 </resources>

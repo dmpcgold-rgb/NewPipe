@@ -41,13 +41,19 @@ adb shell svc wifi enable
 mapfile -t runners < <(adb shell pm list instrumentation | tr -d '\r' \
   | sed -nE 's#^instrumentation:([a-zA-Z0-9._]+/org\.schabi\.newpipe\.player\.ui\.GoldCaptionRuntimeTest) \(target=org\.schabi\.newpipe\.gold\)$#\1#p')
 [[ ${#runners[@]} = 1 ]] || fail "Expected one runner targeting org.schabi.newpipe.gold, found ${#runners[@]}."
-echo "Running twelve subtitle and narration checks on the signed Gold app."
-if ! timeout 260 adb shell am instrument -w -r "${runners[0]}" \
+EXTRA=()
+TEST_COUNT=12
+if [[ "${GOLD_OFFLINE_ASR_RUNTIME:-}" == 1 ]]; then
+  EXTRA=(-e goldOfflineAsr true)
+  TEST_COUNT=13
+fi
+echo "Running $TEST_COUNT subtitle and narration checks on the signed Gold app."
+if ! timeout 420 adb shell am instrument -w -r "${EXTRA[@]}" "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -F 'PASS: German progress displays percent and minutes/seconds.' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -F 'PASS: first dubbing window is bounded and prioritizes playback.' "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -F 'PASS: full natural narration extends its window and captions preserve every word.' "$RUNNER_TEMP/gold-runtime-test.txt" \
-    || ! grep -Fx 'OK (12 tests)' "$RUNNER_TEMP/gold-runtime-test.txt" \
+    || ! grep -Fx "OK ($TEST_COUNT tests)" "$RUNNER_TEMP/gold-runtime-test.txt" \
     || ! grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/gold-runtime-test.txt"; then
   adb logcat -d -s GoldCaptions AndroidRuntime
   fail 'The signed release did not pass all caption checks.'

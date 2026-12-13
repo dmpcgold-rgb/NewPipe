@@ -1,0 +1,142 @@
+name: NewPipe Gold 1044 offline ASR signed release
+
+on:
+  push:
+    branches:
+      - gold/offline-speech-1044
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-release:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Gold signing key
+        env:
+          GOLD_KEYSTORE_BASE64: ${{ secrets.GOLDKEYSTOREBASE64 }}
+          GOLD_STORE_PASSWORD: ${{ secrets.KEYSTOREPASSWORT }}
+          GOLD_KEY_ALIAS: ${{ secrets.KEYALIAS }}
+          GOLD_KEY_PASSWORD: ${{ secrets.GOLDKEYPASSWORT }}
+        run: |
+          set -euo pipefail
+          for value in GOLD_KEYSTORE_BASE64 GOLD_STORE_PASSWORD GOLD_KEY_ALIAS GOLD_KEY_PASSWORD; do
+            if [ -z "${!value}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $value"
+              exit 1
+            fi
+          done
+          printf '%s' "$GOLD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gold-release.jks"
+          echo "GOLD_SIGNING_STORE_FILE=$RUNNER_TEMP/gold-release.jks" >> "$GITHUB_ENV"
+          echo "GOLD_SIGNING_STORE_PASSWORD=$GOLD_STORE_PASSWORD" >> "$GITHUB_ENV"
+          # Prefer the configured alias; recover safely when the keystore contains
+          # exactly one private-key entry and the saved alias is outdated.
+          # Check the keystore using the store password without exposing key material.
+          if ! keytool -list -keystore "$RUNNER_TEMP/gold-release.jks" -storepass:env GOLD_STORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::Keystore cannot be opened with KEYSTOREPASSWORT; verify the stored keystore and store password."
+            exit 1
+          fi
+          if ! keytool -list -alias "$GOLD_KEY_ALIAS" -keystore "$RUNNER_TEMP/gold-release.jks" -storepass:env GOLD_STORE_PASSWORD >/dev/null 2>&1; then
+            # keytool -list emits 'alias, date, PrivateKeyEntry, ...'. Avoid
+            # verbose output localization and never print the alias in logs.
+            actual_alias="$(keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$RUNNER_TEMP/gold-release.jks" -storepass:env GOLD_STORE_PASSWORD | awk -F',' '/PrivateKeyEntry/ { a=$1; sub(/^[[:space:]]+/, "", a); sub(/[[:space:]]+$/, "", a); print a }')"
+            count="$(printf '%s\n' "$actual_alias" | sed '/^$/d' | wc -l | tr -d ' ')"
+            if [ "$count" != 1 ]; then
+              echo "::error::Saved KEYALIAS does not match; keystore contains $count detectable private-key entries. Check KEYALIAS against the original keystore."
+              exit 1
+            fi
+            GOLD_KEY_ALIAS="$actual_alias"
+            echo "::notice::Recovered the only private-key alias from the existing keystore."
+          fi
+          echo "GOLD_SIGNING_KEY_ALIAS=$GOLD_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "GOLD_SIGNING_KEY_PASSWORD=$GOLD_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Test network quality, subtitles and narration timing
+        run: |
+          set -euo pipefail
+          test_dir="$RUNNER_TEMP/gold-quality-test"
+          mkdir -p "$test_dir/classes"
+          maven=https://repo.maven.apache.org/maven2
+          curl --retry 3 -fsSL "$maven/junit/junit/4.13.2/junit-4.13.2.jar" -o "$test_dir/junit.jar"
+          curl --retry 3 -fsSL "$maven/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar" -o "$test_dir/hamcrest.jar"
+          (cd "$test_dir"; printf "%s\n" \
+            "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3  junit.jar" \
+            "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9  hamcrest.jar" | sha256sum -c -)
+          deps="$test_dir/junit.jar:$test_dir/hamcrest.jar"
+          javac -cp "$deps" -d "$test_dir/classes" \
+            app/src/main/java/org/schabi/newpipe/player/GoldCaptionLanguage.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldCaptionLanguageTest.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldCaptionSequence.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldCaptionSequenceTest.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldNetworkQuality.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldNetworkQualityTest.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldCaptionTimeline.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldAsrCuePlan.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldAsrCuePlanTest.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubPlan.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubProgress.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubSegments.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubSegmentsTest.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubProgressTest.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubSpeakers.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubWave.java \
+            app/src/main/java/org/schabi/newpipe/player/GoldDubEligibility.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubPlanTest.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubSpeakersTest.java \
+            app/src/test/java/org/schabi/newpipe/player/GoldDubEligibilityTest.java
+          java -cp "$test_dir/classes:$deps" org.junit.runner.JUnitCore \
+            org.schabi.newpipe.player.GoldNetworkQualityTest \
+            org.schabi.newpipe.player.GoldCaptionSequenceTest \
+            org.schabi.newpipe.player.GoldCaptionLanguageTest \
+            org.schabi.newpipe.player.GoldAsrCuePlanTest \
+            org.schabi.newpipe.player.GoldDubPlanTest \
+            org.schabi.newpipe.player.GoldDubProgressTest \
+            org.schabi.newpipe.player.GoldDubSegmentsTest \
+            org.schabi.newpipe.player.GoldDubSpeakersTest \
+            org.schabi.newpipe.player.GoldDubEligibilityTest
+      - name: Set up Android native toolchain and verified speech models
+        run: |
+          sdkmanager --install 'ndk;28.2.13676358' 'cmake;3.22.1'
+          bash .github/scripts/gold-offline-asr-assets.sh
+      - name: Build signed Gold release APK
+        run: ./gradlew :app:assembleRelease -PgoldOfflineAsr -DpackageSuffix=.gold --stacktrace
+      - name: Enable the Android emulator
+        run: sudo chmod a+rw /dev/kvm
+      - name: Verify the translator inside the signed release
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
+          script: GOLD_OFFLINE_ASR_RUNTIME=1 bash .github/scripts/gold-caption-runtime.sh
+      - name: Verify signed release APK
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -name '*.apk' -type f | head -n 1)"
+          test -n "$APK"
+          jq -e '.applicationId == "org.schabi.newpipe.gold" and (.elements[0].versionCode == 1044)' app/build/outputs/apk/release/output-metadata.json >/dev/null
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose --print-certs "$APK"
+          python3 - "$APK" <<'PYTHON'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for abi in ('arm64-v8a', 'x86_64'):
+                  assert apk.getinfo(f'lib/{abi}/libgoldasr.so').file_size > 200000
+              assert apk.getinfo('assets/gold-asr/ggml-tiny-q5_1.bin').file_size == 32152673
+              assert apk.getinfo('assets/gold-asr/ggml-silero-v6.2.0.bin').file_size == 885098
+          PYTHON
+          mkdir -p release-artifact
+          cp "$APK" release-artifact/NewPipe-Gold-1044.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewPipe-Gold-1044-signed-release
+          path: release-artifact/NewPipe-Gold-1044.apk
+          retention-days: 14
