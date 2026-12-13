@@ -12,7 +12,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.FileOutputStream;
 import java.util.List;
-import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One single-thread-confined Whisper session. The model ships inside the Gold build. */
 final class GoldOfflineAsr implements AutoCloseable {
@@ -35,7 +35,7 @@ final class GoldOfflineAsr implements AutoCloseable {
         }
     }
 
-    GoldOfflineAsr(final Context context, final File cache, final BooleanSupplier stop)
+    GoldOfflineAsr(final Context context, final File cache, final AtomicBoolean stop)
             throws IOException, InterruptedException {
         System.loadLibrary("goldasr");
         final File model = asset(context, cache, SPEECH, stop);
@@ -49,7 +49,7 @@ final class GoldOfflineAsr implements AutoCloseable {
     }
 
     private static File asset(final Context context, final File cache, final String name,
-                              final BooleanSupplier stop)
+                              final AtomicBoolean stop)
             throws IOException, InterruptedException {
         final File target = new File(cache, new File(name).getName());
         try (InputStream stream = context.getAssets().open(name);
@@ -58,7 +58,7 @@ final class GoldOfflineAsr implements AutoCloseable {
             long bytes = 0;
             int n;
             while ((n = stream.read(buffer)) != -1) {
-                if (stop.getAsBoolean()) {
+                if (stop.get()) {
                     throw new InterruptedException();
                 }
                 bytes += n;
@@ -71,10 +71,10 @@ final class GoldOfflineAsr implements AutoCloseable {
         return target;
     }
 
-    Batch recognize(final float[] pcm, final String language, final BooleanSupplier stop)
+    Batch recognize(final float[] pcm, final String language, final AtomicBoolean stop)
             throws IOException, InterruptedException {
         final String[] result = transcribe(handle, pcm, stop, language);
-        if (stop.getAsBoolean()) {
+        if (stop.get()) {
             throw new InterruptedException();
         }
         if (result == null || (result.length != 0 && result.length % 3 != 1)) {
@@ -110,7 +110,7 @@ final class GoldOfflineAsr implements AutoCloseable {
     private static native long create(String model, String vad);
 
     private static native String[] transcribe(long handle, float[] mono16khz,
-                                               BooleanSupplier stop, String language);
+                                               AtomicBoolean stop, String language);
 
     private static native void destroy(long handle);
 }

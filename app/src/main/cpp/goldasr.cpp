@@ -75,8 +75,8 @@ Java_org_schabi_newpipe_player_ui_GoldOfflineAsr_transcribe(JNIEnv *env, jclass,
     auto & s = *reinterpret_cast<State *>(address);
     s.stop = stop;
     s.env = env;
-    auto stopType = env->FindClass("java/util/function/BooleanSupplier");
-    s.isStopped = env->GetMethodID(stopType, "getAsBoolean", "()Z");
+    auto stopType = env->FindClass("java/util/concurrent/atomic/AtomicBoolean");
+    s.isStopped = env->GetMethodID(stopType, "get", "()Z");
     env->DeleteLocalRef(stopType);
     if (!s.isStopped || abortRun(&s)) return nullptr;
     const int size = env->GetArrayLength(pcm);

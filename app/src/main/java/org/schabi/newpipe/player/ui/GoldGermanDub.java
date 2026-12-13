@@ -56,6 +56,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -98,6 +99,7 @@ final class GoldGermanDub implements AutoCloseable {
     private Map<String, Integer> chosenVoices = Collections.emptyMap();
     private boolean ready;
     private boolean offlineRecognition;
+    private final AtomicBoolean asrStopped = new AtomicBoolean();
     private Runnable onFirstReady = () -> { };
     private long lastProgressMs = -1000;
     @Nullable
@@ -275,9 +277,9 @@ final class GoldGermanDub implements AutoCloseable {
         final int total = (int) ((durationMs + GoldOfflineAsr.WINDOW_MS - 1)
                 / GoldOfflineAsr.WINDOW_MS);
         final boolean[] done = new boolean[total];
-        try (GoldOfflineAsr model = new GoldOfflineAsr(context, directory, this::cancelled);
+        try (GoldOfflineAsr model = new GoldOfflineAsr(context, directory, asrStopped);
              GoldSelectedAudio media = new GoldSelectedAudio(
-                     new GoldSelectedAudio.Ranges(url, this::cancelled), this::cancelled)) {
+                     new GoldSelectedAudio.Ranges(url, asrStopped), asrStopped)) {
             for (int processed = 0; processed < total && !cancelled(); processed++) {
                 int next = (int) Math.min(total - 1, Math.max(0,
                         requestedPosition / GoldOfflineAsr.WINDOW_MS));
@@ -290,7 +292,7 @@ final class GoldGermanDub implements AutoCloseable {
                 final long end = Math.min(durationMs, until + GoldOfflineAsr.CONTEXT_MS);
                 phase = R.string.gold_asr_failed;
                 final GoldOfflineAsr.Batch batch = model.recognize(media.read(input, end),
-                        language, this::cancelled);
+                        language, asrStopped);
                 final List<GoldDubPlan.Block> blocks = batch.blocks(input, from, until, durationMs);
                 if (!blocks.isEmpty() && language.isEmpty()) {
                     final String supported = TranslateLanguage.fromLanguageTag(batch.language);
@@ -975,6 +977,7 @@ final class GoldGermanDub implements AutoCloseable {
             return;
         }
         closed = true;
+        asrStopped.set(true);
         progressListener = null;
         ready = false;
         main.removeCallbacksAndMessages(null);

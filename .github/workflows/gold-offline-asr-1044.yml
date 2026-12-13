@@ -3,7 +3,7 @@ name: NewPipe Gold 1044 offline ASR signed release
 on:
   push:
     branches:
-      - gold/offline-speech-1044
+      - gold/offline-speech-1044-*
   workflow_dispatch:
 
 permissions:
@@ -100,9 +100,12 @@ jobs:
             org.schabi.newpipe.player.GoldDubSegmentsTest \
             org.schabi.newpipe.player.GoldDubSpeakersTest \
             org.schabi.newpipe.player.GoldDubEligibilityTest
+      - name: Set up Android SDK command line
+        uses: android-actions/setup-android@v3
       - name: Set up Android native toolchain and verified speech models
         run: |
           sdkmanager --install 'ndk;28.2.13676358' 'cmake;3.22.1'
+          command -v ffmpeg
           bash .github/scripts/gold-offline-asr-assets.sh
       - name: Build signed Gold release APK
         run: ./gradlew :app:assembleRelease -PgoldOfflineAsr -DpackageSuffix=.gold --stacktrace

@@ -17,7 +17,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,13 +27,13 @@ final class GoldSelectedAudio implements AutoCloseable {
     static final long MAX_INPUT_MS = 30_000;
     private static final long MAX_IDLE_MS = 15_000;
     private final MediaExtractor extractor = new MediaExtractor();
-    private final BooleanSupplier stop;
+    private final AtomicBoolean stop;
     private final MediaDataSource source;
     private MediaCodec decoder;
     private MediaFormat output;
     private boolean started;
 
-    GoldSelectedAudio(final MediaDataSource source, final BooleanSupplier stop) throws IOException {
+    GoldSelectedAudio(final MediaDataSource source, final AtomicBoolean stop) throws IOException {
         this.stop = stop;
         this.source = source;
         try {
@@ -167,7 +167,7 @@ final class GoldSelectedAudio implements AutoCloseable {
     }
 
     private void checkCancellation() throws InterruptedException {
-        if (stop.getAsBoolean() || Thread.currentThread().isInterrupted()) {
+        if (stop.get() || Thread.currentThread().isInterrupted()) {
             throw new InterruptedException();
         }
     }
@@ -196,7 +196,7 @@ final class GoldSelectedAudio implements AutoCloseable {
         private static final int BLOCK = 512 * 1024;
         private static final Pattern TOTAL = Pattern.compile("bytes [0-9]+-[0-9]+/([0-9]+)");
         private final Uri uri;
-        private final BooleanSupplier stop;
+        private final AtomicBoolean stop;
         private final YoutubeHttpDataSource data = new YoutubeHttpDataSource.Factory()
                 .setRangeParameterEnabled(false).setRnParameterEnabled(true).createDataSource();
         private final byte[] cached = new byte[BLOCK];
@@ -204,7 +204,7 @@ final class GoldSelectedAudio implements AutoCloseable {
         private long beginning = -1;
         private int count;
 
-        Ranges(final String url, final BooleanSupplier stop) {
+        Ranges(final String url, final AtomicBoolean stop) {
             this.uri = Uri.parse(url);
             // The input is the extractor's selected audio URL, not a user-provided address.
             final String host = uri.getHost();
@@ -222,7 +222,7 @@ final class GoldSelectedAudio implements AutoCloseable {
         @Override
         public int readAt(final long position, final byte[] buffer, final int offset, final int size)
                 throws IOException {
-            if (stop.getAsBoolean()) {
+            if (stop.get()) {
                 throw new IOException("Selected audio request cancelled");
             }
             if (size == 0) {
@@ -263,7 +263,7 @@ final class GoldSelectedAudio implements AutoCloseable {
                         }
                     }
                 }
-                while (count < want && !stop.getAsBoolean()) {
+                while (count < want && !stop.get()) {
                     final int n = data.read(cached, count, want - count);
                     if (n <= 0) {
                         break;

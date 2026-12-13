@@ -22,7 +22,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.function.Consumer;
-import java.util.function.BooleanSupplier;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -102,13 +101,13 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
         }
         final Class<?> audioClass = targetClass("org.schabi.newpipe.player.ui.GoldSelectedAudio");
         final Constructor<?> audioConstructor = audioClass.getDeclaredConstructor(
-                MediaDataSource.class, BooleanSupplier.class);
+                MediaDataSource.class, AtomicBoolean.class);
         audioConstructor.setAccessible(true);
         final Class<?> recognizer = targetClass("org.schabi.newpipe.player.ui.GoldOfflineAsr");
         final Constructor<?> modelConstructor = recognizer.getDeclaredConstructor(
-                Context.class, File.class, BooleanSupplier.class);
+                Context.class, File.class, AtomicBoolean.class);
         modelConstructor.setAccessible(true);
-        final BooleanSupplier running = () -> false;
+        final AtomicBoolean running = new AtomicBoolean();
         final RandomAccessFile raw = new RandomAccessFile(file, "r");
         final MediaDataSource input = new MediaDataSource() {
             @Override
