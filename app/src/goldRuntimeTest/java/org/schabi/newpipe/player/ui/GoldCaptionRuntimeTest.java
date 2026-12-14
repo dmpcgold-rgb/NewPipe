@@ -91,7 +91,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     ? "PASS: actual AAC media decoded into offline timed speech and silence.\n"
                     : "")
                     + (pinnedCommentsRequested
-                    ? "PASS: comments keep the video while the metadata can scroll away.\n" : "")
+                    ? "PASS: comments keep the video while the metadata can scroll away.\n"
+                            + "PASS: pinned comments keep tabs at the bottom of the viewport.\n"
+                    : "")
                     + "OK (" + (12 + (offlineAsrRequested ? 1 : 0)
                     + (pinnedCommentsRequested ? 1 : 0)) + " tests)\n");
             finish(Activity.RESULT_OK, result);
@@ -112,6 +114,12 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                         resources.getIdentifier("LightTheme", "style", pkg));
                 final View root = LayoutInflater.from(themed).inflate(
                         resources.getIdentifier("fragment_video_detail", "layout", pkg), null);
+                final View viewport = root.findViewById(
+                        resources.getIdentifier("detail_main_content", "id", pkg));
+                final View tabs = root.findViewById(
+                        resources.getIdentifier("tab_layout", "id", pkg));
+                final View pager = root.findViewById(
+                        resources.getIdentifier("view_pager", "id", pkg));
                 final View appBar = root.findViewById(
                         resources.getIdentifier("app_bar_layout", "id", pkg));
                 final View header = root.findViewById(
@@ -137,6 +145,8 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     final int width = Math.round(dpWidth * density);
                     final int playerHeight = width * 9 / 16;
                     final int height = Math.round(680 * density);
+                    // The live pager supplies tab icons; keep their usual height in this fixture.
+                    tabs.setMinimumHeight(Math.round(48 * density));
                     thumbnail.setMinimumHeight(playerHeight);
                     thumbnail.getLayoutParams().height = playerHeight;
                     for (final boolean pin : new boolean[]{true, false, true}) {
@@ -153,6 +163,13 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                                 scroll == metadata.getHeight() + (pin ? 0 : playerHeight));
                         assertTrue("Toggling comments does not detach the video",
                                 player.getParent() == holder);
+                        assertTrue("Detail viewport must fill the activity below the player",
+                                viewport.getHeight() == height);
+                        assertTrue("No device-height gap below the comment navigation",
+                                tabs.getBottom() == viewport.getHeight()
+                                        && tabs.getHeight() > 0);
+                        assertTrue("Comment pager reaches the bottom tabs",
+                                pager.getBottom() >= tabs.getTop());
                     }
                 }
             } catch (final ReflectiveOperationException failure) {

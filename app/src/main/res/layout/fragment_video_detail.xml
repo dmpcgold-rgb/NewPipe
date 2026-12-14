@@ -8,10 +8,12 @@
     android:background="?attr/windowBackground"
     android:focusableInTouchMode="true">
 
+    <!-- The pinned video is outside the pager's scroll range. Keep the viewport, including
+         the tabs, at full height even when the pager measures shorter than the screen. -->
     <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:id="@+id/detail_main_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="match_parent">
 
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/app_bar_layout"
