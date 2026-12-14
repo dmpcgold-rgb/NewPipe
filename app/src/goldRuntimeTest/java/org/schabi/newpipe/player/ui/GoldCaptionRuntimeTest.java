@@ -9,7 +9,11 @@ import android.media.MediaPlayer;
 import android.media.MediaDataSource;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import android.content.Context;
 import android.content.res.Configuration;
@@ -35,12 +39,15 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Framework-only runner: no test libraries can shadow dependencies of the release APK. */
 public final class GoldCaptionRuntimeTest extends Instrumentation {
     private boolean offlineAsrRequested;
+    private boolean pinnedCommentsRequested;
 
     @Override
     public void onCreate(final Bundle arguments) {
         super.onCreate(arguments);
         offlineAsrRequested = arguments != null
                 && "true".equals(arguments.getString("goldOfflineAsr"));
+        pinnedCommentsRequested = arguments != null
+                && "true".equals(arguments.getString("goldPinnedComments"));
         start();
     }
 
@@ -63,6 +70,9 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
             if (offlineAsrRequested) {
                 offlineRecognitionUsesMediaAudio();
             }
+            if (pinnedCommentsRequested) {
+                commentsHeaderKeepsVideoAndScrollsMetadata();
+            }
             result.putString("stream", "\nPASS: English fallback preserved.\n"
                     + "PASS: German cue rendered after ML Kit download.\n"
                     + "PASS: German caption contrasts and wraps at 360 and 412 dp.\n"
@@ -79,13 +89,76 @@ public final class GoldCaptionRuntimeTest extends Instrumentation {
                     + "PASS: first dubbing window is bounded and prioritizes playback.\n"
                     + (offlineAsrRequested
                     ? "PASS: actual AAC media decoded into offline timed speech and silence.\n"
-                            + "OK (13 tests)\n" : "OK (12 tests)\n"));
+                    : "")
+                    + (pinnedCommentsRequested
+                    ? "PASS: comments keep the video while the metadata can scroll away.\n" : "")
+                    + "OK (" + (12 + (offlineAsrRequested ? 1 : 0)
+                    + (pinnedCommentsRequested ? 1 : 0)) + " tests)\n");
             finish(Activity.RESULT_OK, result);
         } catch (final Throwable failure) {
             Log.e("GoldCaptions", "Signed caption instrumentation failed", failure);
             result.putString("stream", "\nCaption instrumentation failed: " + failure + "\n");
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void commentsHeaderKeepsVideoAndScrollsMetadata() {
+        runOnMainSync(() -> {
+            try {
+                final Context app = getTargetContext();
+                final String pkg = app.getPackageName();
+                final android.content.res.Resources resources = app.getResources();
+                final Context themed = new ContextThemeWrapper(app,
+                        resources.getIdentifier("LightTheme", "style", pkg));
+                final View root = LayoutInflater.from(themed).inflate(
+                        resources.getIdentifier("fragment_video_detail", "layout", pkg), null);
+                final View appBar = root.findViewById(
+                        resources.getIdentifier("app_bar_layout", "id", pkg));
+                final View header = root.findViewById(
+                        resources.getIdentifier("detail_collapsing_header", "id", pkg));
+                final View video = root.findViewById(
+                        resources.getIdentifier("detail_thumbnail_root_layout", "id", pkg));
+                final View metadata = root.findViewById(
+                        resources.getIdentifier("detail_content_root_layout", "id", pkg));
+                final ViewGroup holder = root.findViewById(
+                        resources.getIdentifier("player_placeholder", "id", pkg));
+                final View thumbnail = root.findViewById(
+                        resources.getIdentifier("detail_thumbnail_image_view", "id", pkg));
+                final View player = new View(themed);
+                holder.addView(player, new FrameLayout.LayoutParams(-1, -1));
+                final Method configure = targetClass(
+                        "org.schabi.newpipe.fragments.detail.GoldCommentHeader")
+                        .getDeclaredMethod("configure", View.class, View.class,
+                                View.class, boolean.class, int.class);
+                configure.setAccessible(true);
+                final Method range = appBar.getClass().getMethod("getTotalScrollRange");
+                for (final int dpWidth : new int[]{360, 412}) {
+                    final float density = resources.getDisplayMetrics().density;
+                    final int width = Math.round(dpWidth * density);
+                    final int playerHeight = width * 9 / 16;
+                    final int height = Math.round(680 * density);
+                    thumbnail.setMinimumHeight(playerHeight);
+                    thumbnail.getLayoutParams().height = playerHeight;
+                    for (final boolean pin : new boolean[]{true, false, true}) {
+                        configure.invoke(null, header, video, metadata, pin, playerHeight);
+                        root.measure(View.MeasureSpec.makeMeasureSpec(width,
+                                View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(
+                                height, View.MeasureSpec.EXACTLY));
+                        root.layout(0, 0, width, height);
+                        final int scroll = ((Integer) range.invoke(appBar));
+                        assertTrue("Header has room for title/metadata", metadata.getHeight() > 0);
+                        assertTrue("Metadata starts immediately below the video",
+                                metadata.getTop() == video.getBottom());
+                        assertTrue("Scroll range preserves exactly the video in Comments",
+                                scroll == metadata.getHeight() + (pin ? 0 : playerHeight));
+                        assertTrue("Toggling comments does not detach the video",
+                                player.getParent() == holder);
+                    }
+                }
+            } catch (final ReflectiveOperationException failure) {
+                throw new IllegalStateException("Pinned comments layout fixture", failure);
+            }
+        });
     }
 
     private void offlineRecognitionUsesMediaAudio() throws Exception {

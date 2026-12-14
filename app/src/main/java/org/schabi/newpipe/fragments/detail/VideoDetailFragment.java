@@ -55,6 +55,7 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
+import androidx.viewpager.widget.ViewPager;
 
 import com.evernote.android.state.State;
 import com.google.android.exoplayer2.PlaybackException;
@@ -173,6 +174,7 @@ public final class VideoDetailFragment
     @NonNull
     final List<Integer> tabContentDescriptions = new ArrayList<>();
     private boolean tabSettingsChanged = false;
+    private boolean commentsVideoPinned;
     private int lastAppBarVerticalOffset = Integer.MAX_VALUE; // prevents useless updates
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChangeListener =
@@ -624,6 +626,19 @@ public final class VideoDetailFragment
         pageAdapter = new TabAdapter(getChildFragmentManager());
         binding.viewPager.setAdapter(pageAdapter);
         binding.tabLayout.setupWithViewPager(binding.viewPager);
+        commentsVideoPinned = false;
+        binding.viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(final int position) {
+                updateCommentsVideoPin();
+            }
+        });
+        binding.detailThumbnailRootLayout.addOnLayoutChangeListener(
+                (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                    if (bottom - top != oldBottom - oldTop) {
+                        updateCommentsVideoPin();
+                    }
+                });
 
         binding.detailThumbnailRootLayout.requestFocus();
 
@@ -931,6 +946,7 @@ public final class VideoDetailFragment
             }
             updateTabIconsAndContentDescriptions();
         }
+        updateCommentsVideoPin();
         // the page adapter now contains tabs: show the tab layout
         updateTabLayoutVisibility();
     }
@@ -968,6 +984,7 @@ public final class VideoDetailFragment
         }
 
         binding.viewPager.setVisibility(View.VISIBLE);
+        updateCommentsVideoPin();
         // make sure the tab layout is visible
         updateTabLayoutVisibility();
         pageAdapter.notifyDataSetUpdate();
@@ -1024,6 +1041,28 @@ public final class VideoDetailFragment
         }
     }
 
+    private void updateCommentsVideoPin() {
+        if (binding == null || pageAdapter == null) {
+            return;
+        }
+        final boolean pin = binding.viewPager.getVisibility() == View.VISIBLE
+                && COMMENTS_TAB_TAG.equals(pageAdapter.getItemTitle(
+                        binding.viewPager.getCurrentItem()))
+                && binding.playerPlaceholder.getChildCount() != 0
+                && !isFullscreen();
+        GoldCommentHeader.configure(binding.detailCollapsingHeader,
+                binding.detailThumbnailRootLayout, binding.detailContentRootLayout,
+                pin, binding.detailThumbnailImageView.getMinimumHeight());
+        if (commentsVideoPinned != pin) {
+            commentsVideoPinned = pin;
+            // Another tab may already have scrolled the player out of view.
+            if (pin) {
+                binding.appBarLayout.setExpanded(true, false);
+            }
+            updateTabLayoutVisibility();
+        }
+    }
+
     public void scrollToTop() {
         binding.appBarLayout.setExpanded(true, true);
         // notify tab layout of scrolling
@@ -1039,8 +1078,9 @@ public final class VideoDetailFragment
 
         // unexpand the app bar only if scrolling to the comment succeeded
         if (((CommentsFragment) fragment).scrollToComment(comment)) {
-            binding.appBarLayout.setExpanded(false, false);
             binding.viewPager.setCurrentItem(commentsTabPos, false);
+            updateCommentsVideoPin();
+            binding.appBarLayout.setExpanded(false, false);
         }
     }
 
@@ -1305,6 +1345,7 @@ public final class VideoDetailFragment
                         binding.playerPlaceholder.addView(playerUi.getBinding().getRoot());
                     }
                     playerUi.setupVideoSurfaceIfNeeded();
+                    updateCommentsVideoPin();
                 }
             });
         });
@@ -1316,6 +1357,7 @@ public final class VideoDetailFragment
         if (player != null) {
             player.UIs().get(VideoPlayerUi.class).ifPresent(VideoPlayerUi::removeViewFromParent);
         }
+        updateCommentsVideoPin();
     }
 
     private void makeDefaultHeightForVideoPlaceholder() {
@@ -1379,6 +1421,7 @@ public final class VideoDetailFragment
                 new FrameLayout.LayoutParams(
                         RelativeLayout.LayoutParams.MATCH_PARENT, newHeight));
         binding.detailThumbnailImageView.setMinimumHeight(newHeight);
+        updateCommentsVideoPin();
         if (isPlayerAvailable()) {
             final int maxHeight = (int) (metrics.heightPixels * MAX_PLAYER_HEIGHT);
             player.UIs().get(VideoPlayerUi.class).ifPresent(ui ->
@@ -1424,6 +1467,7 @@ public final class VideoDetailFragment
         // hide comments / related streams / description tabs
         binding.viewPager.setVisibility(View.GONE);
         binding.tabLayout.setVisibility(View.GONE);
+        updateCommentsVideoPin();
     }
 
     private void hideAgeRestrictedContent() {
@@ -1908,6 +1952,7 @@ public final class VideoDetailFragment
                         currentInfo.getThumbnails());
             }
             updateOverlayPlayQueueButtonVisibility();
+            updateCommentsVideoPin();
         }
     }
 
@@ -1968,8 +2013,9 @@ public final class VideoDetailFragment
         final CoordinatorLayout.LayoutParams params =
                 (CoordinatorLayout.LayoutParams) binding.appBarLayout.getLayoutParams();
         final AppBarLayout.Behavior behavior = (AppBarLayout.Behavior) params.getBehavior();
-        final ValueAnimator valueAnimator = ValueAnimator
-                .ofInt(0, -binding.playerPlaceholder.getHeight());
+        final int distance = commentsVideoPinned ? binding.appBarLayout.getTotalScrollRange()
+                : binding.playerPlaceholder.getHeight();
+        final ValueAnimator valueAnimator = ValueAnimator.ofInt(0, -distance);
         valueAnimator.setInterpolator(new DecelerateInterpolator());
         valueAnimator.addUpdateListener(animation -> {
             behavior.setTopAndBottomOffset((int) animation.getAnimatedValue());
@@ -2482,8 +2528,10 @@ public final class VideoDetailFragment
         }
         binding.overlayLayout.setAlpha(Math.min(MAX_OVERLAY_ALPHA, 1 - slideOffset));
         // These numbers are not special. They just do a cool transition
-        behavior.setTopAndBottomOffset(
-                (int) (-binding.detailThumbnailImageView.getHeight() * 2 * (1 - slideOffset) / 3));
+        final int offset = (int) (-binding.detailThumbnailImageView.getHeight()
+                * 2 * (1 - slideOffset) / 3);
+        behavior.setTopAndBottomOffset(commentsVideoPinned
+                ? Math.max(offset, -appBar.getTotalScrollRange()) : offset);
         appBar.requestLayout();
     }
 

@@ -47,6 +47,10 @@ if [[ "${GOLD_OFFLINE_ASR_RUNTIME:-}" == 1 ]]; then
   EXTRA=(-e goldOfflineAsr true)
   TEST_COUNT=13
 fi
+if [[ "${GOLD_PINNED_COMMENTS_RUNTIME:-}" == 1 ]]; then
+  EXTRA+=(-e goldPinnedComments true)
+  TEST_COUNT=$((TEST_COUNT + 1))
+fi
 echo "Running $TEST_COUNT subtitle and narration checks on the signed Gold app."
 if ! timeout 420 adb shell am instrument -w -r "${EXTRA[@]}" "${runners[0]}" \
     | tr -d '\r' | tee "$RUNNER_TEMP/gold-runtime-test.txt" \

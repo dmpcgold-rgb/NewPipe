@@ -149,3 +149,9 @@
 -keep class org.schabi.newpipe.player.ui.GoldOfflineAsr { *; }
 -keep class org.schabi.newpipe.player.ui.GoldOfflineAsr$Batch { *; }
 -keep class org.schabi.newpipe.player.ui.GoldSelectedAudio { *; }
+
+# Signed runtime fixture verifies the real comment header's scroll range.
+-keep class org.schabi.newpipe.fragments.detail.GoldCommentHeader { *; }
+-keepclassmembers class com.google.android.material.appbar.AppBarLayout {
+    public int getTotalScrollRange();
+}
